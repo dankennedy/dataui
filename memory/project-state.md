@@ -44,16 +44,13 @@ dates.
 
 ## Branches
 
-- `main`: everything through PostgreSQL, streaming, Alt+X and Fira Code.
-- `feat/entra-oss-port-default`: Entra for PostgreSQL/MySQL, port default shown, 500-row default;
-  pushed, awaiting the owner's merge.
+- `main` holds everything to date; no open feature branches (2026-12-02).
 
 ## Next
 
-1. Owner: merge `feat/entra-oss-port-default`.
-2. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
+1. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
    and Azure Database for MySQL.
-3. Grid benchmark gate (plan 001 §5.5), then phase 2: statement splitter, run statement under caret,
+2. Grid benchmark gate (plan 001 §5.5), then phase 2: statement splitter, run statement under caret,
    one command per statement.
 
 ## Environment notes
