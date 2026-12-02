@@ -1,0 +1,249 @@
+using System.Collections.ObjectModel;
+using Avalonia.Threading;
+using AvaloniaEdit.Document;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+
+namespace DataUi.App.ViewModels;
+
+public sealed record RowLimitOption(string Label, int? Limit)
+{
+    public static IReadOnlyList<RowLimitOption> All { get; } =
+    [
+        new("200 rows", ExecutionOptions.DefaultRowLimit),
+        new("1,000 rows", 1_000),
+        new("10,000 rows", 10_000),
+        new("100,000 rows", 100_000),
+        new("All rows", null),
+    ];
+}
+
+/// <summary>
+/// One query console: its SQL, target connection and database, its own database session
+/// (decision 0008), and the messages and results of its runs.
+/// </summary>
+public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDisposable
+{
+    private readonly AppServices services;
+    private DatabaseSession? session;
+    private CancellationTokenSource? executionCancellation;
+    private bool suppressDatabaseChange;
+
+    public QueryDocumentViewModel(
+        string title, AppServices services, ObservableCollection<ConnectionProfile> connections, ConnectionProfile? connection, string? database)
+    {
+        Title = title;
+        this.services = services;
+        Connections = connections;
+        Document = new TextDocument();
+        OutputTabs = [Messages];
+        SelectedOutputTab = Messages;
+        SelectedRowLimit = RowLimitOption.All[0];
+        initialDatabase = database;
+        SelectedConnection = connection;
+    }
+
+    private readonly string? initialDatabase;
+
+    public string Title { get; }
+
+    public string Header => SelectedConnection is null ? Title : $"{Title} [{SelectedConnection.Name}]";
+
+    /// <summary>
+    /// Held here rather than in the view so text and undo history survive the editor view being
+    /// recreated when the user switches console tabs.
+    /// </summary>
+    public TextDocument Document { get; }
+
+    public ObservableCollection<ConnectionProfile> Connections { get; }
+
+    public ObservableCollection<string> Databases { get; } = [];
+
+    public MessagesTabViewModel Messages { get; } = new();
+
+    public ObservableCollection<OutputTabViewModel> OutputTabs { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Header))]
+    [NotifyCanExecuteChangedFor(nameof(ExecuteCommand))]
+    public partial ConnectionProfile? SelectedConnection { get; set; }
+
+    [ObservableProperty]
+    public partial string? SelectedDatabase { get; set; }
+
+    [ObservableProperty]
+    public partial RowLimitOption SelectedRowLimit { get; set; }
+
+    [ObservableProperty]
+    public partial OutputTabViewModel? SelectedOutputTab { get; set; }
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand))]
+    public partial bool IsExecuting { get; private set; }
+
+    /// <summary>Completes when the databases for the selected connection have been listed.</summary>
+    public Task DatabasesLoaded { get; private set; } = Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanExecute))]
+    private async Task ExecuteAsync(string? sql)
+    {
+        if (string.IsNullOrWhiteSpace(sql) || SelectedConnection is null)
+        {
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        executionCancellation = cancellation;
+        IsExecuting = true;
+        try
+        {
+            session ??= new DatabaseSession(SelectedConnection, SelectedDatabase, services.Connections, services.Store);
+            Messages.Add(ExecutionMessage.Info($"{SelectedConnection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {Summarise(sql)}"));
+
+            var currentSession = session;
+            var options = new ExecutionOptions(SelectedRowLimit.Limit);
+            var result = await Task.Run(
+                () => currentSession.ExecuteAsync(sql, options, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), cancellation.Token),
+                CancellationToken.None);
+
+            // Let queued messages land before the summary.
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            ShowResults(result);
+            SyncDatabase(result.DatabaseAfter);
+        }
+        finally
+        {
+            executionCancellation = null;
+            IsExecuting = false;
+        }
+    }
+
+    private bool CanExecute(string? sql) => SelectedConnection is not null && !IsExecuting;
+
+    [RelayCommand(CanExecute = nameof(IsExecuting))]
+    private void Cancel() => executionCancellation?.Cancel();
+
+    public async ValueTask DisposeAsync()
+    {
+        executionCancellation?.Cancel();
+        if (session is not null)
+        {
+            await session.DisposeAsync();
+            session = null;
+        }
+    }
+
+    partial void OnSelectedConnectionChanged(ConnectionProfile? oldValue, ConnectionProfile? newValue)
+    {
+        if (session is not null)
+        {
+            var old = session;
+            session = null;
+            _ = old.DisposeAsync().AsTask();
+            Messages.Add(ExecutionMessage.Info("Connection changed; the previous session was closed."));
+        }
+
+        DatabasesLoaded = LoadDatabasesAsync(newValue, oldValue is null ? initialDatabase ?? newValue?.Database : newValue?.Database);
+    }
+
+    partial void OnSelectedDatabaseChanged(string? value)
+    {
+        if (suppressDatabaseChange || value is null || session is null || string.Equals(session.Database, value, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var current = session;
+        _ = Task.Run(() => current.ChangeDatabaseAsync(value, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), CancellationToken.None));
+    }
+
+    private async Task LoadDatabasesAsync(ConnectionProfile? profile, string? preferred)
+    {
+        suppressDatabaseChange = true;
+        try
+        {
+            Databases.Clear();
+            SelectedDatabase = null;
+            if (profile is null)
+            {
+                return;
+            }
+
+            var list = await Task.Run(() => services.Schema.GetDatabasesAsync(profile, refresh: false, CancellationToken.None));
+            if (SelectedConnection != profile)
+            {
+                return;
+            }
+
+            foreach (var name in list.Databases)
+            {
+                Databases.Add(name);
+            }
+
+            SelectedDatabase = preferred is not null && Databases.Contains(preferred, StringComparer.OrdinalIgnoreCase)
+                ? Databases.First(name => string.Equals(name, preferred, StringComparison.OrdinalIgnoreCase))
+                : preferred ?? Databases.FirstOrDefault();
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Messages.Add(ExecutionMessage.Error($"Could not list databases: {exception.Message}"));
+            SelectedDatabase = preferred;
+        }
+        finally
+        {
+            suppressDatabaseChange = false;
+        }
+    }
+
+    private void ShowResults(ExecutionResult result)
+    {
+        for (var index = OutputTabs.Count - 1; index >= 0; index--)
+        {
+            if (OutputTabs[index] is ResultTabViewModel)
+            {
+                OutputTabs.RemoveAt(index);
+            }
+        }
+
+        foreach (var resultSet in result.ResultSets)
+        {
+            OutputTabs.Add(new ResultTabViewModel(resultSet));
+        }
+
+        Messages.Add(ExecutionMessage.Info($"{result.Status} in {result.Duration.TotalMilliseconds:N0} ms."));
+        SelectedOutputTab = result.Status == ExecutionStatus.Succeeded && result.ResultSets.Count > 0
+            ? OutputTabs[1]
+            : Messages;
+    }
+
+    private void SyncDatabase(string? database)
+    {
+        if (database is null || string.Equals(database, SelectedDatabase, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        suppressDatabaseChange = true;
+        try
+        {
+            if (!Databases.Contains(database))
+            {
+                Databases.Add(database);
+            }
+
+            SelectedDatabase = database;
+        }
+        finally
+        {
+            suppressDatabaseChange = false;
+        }
+    }
+
+    private static string Summarise(string sql)
+    {
+        var singleLine = string.Join(' ', sql.Split((char[])['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return singleLine.Length <= 200 ? singleLine : string.Concat(singleLine.AsSpan(0, 200), "…");
+    }
+}

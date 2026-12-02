@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             xmlns:exec="using:DataUi.Core.Execution"
+             xmlns:views="using:DataUi.App.Views"
+             x:Class="DataUi.App.Views.OutputPanelView"
+             x:DataType="vm:QueryDocumentViewModel">
+  <TabControl x:Name="OutputTabs" Padding="0"
+              ItemsSource="{Binding OutputTabs}"
+              SelectedItem="{Binding SelectedOutputTab, Mode=TwoWay}">
+    <TabControl.ItemTemplate>
+      <DataTemplate DataType="vm:OutputTabViewModel">
+        <TextBlock Text="{Binding Header}" />
+      </DataTemplate>
+    </TabControl.ItemTemplate>
+    <TabControl.DataTemplates>
+      <DataTemplate DataType="vm:MessagesTabViewModel">
+        <ListBox ItemsSource="{Binding Messages}" FontFamily="{StaticResource CodeFontFamily}" FontSize="12">
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="exec:ExecutionMessage">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <TextBlock Text="{Binding TimestampText}" Opacity="0.6" />
+                <SelectableTextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap"
+                                     Classes.error="{Binding Severity, Converter={x:Static views:SeverityConverters.IsError}}"
+                                     Classes.warning="{Binding Severity, Converter={x:Static views:SeverityConverters.IsWarning}}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DataTemplate>
+      <DataTemplate DataType="vm:ResultTabViewModel">
+        <views:ResultsGridView Result="{Binding Result}" />
+      </DataTemplate>
+    </TabControl.DataTemplates>
+  </TabControl>
+</UserControl>

@@ -1,0 +1,74 @@
+using System.Data.Common;
+using DataUi.Core.Connections;
+using DataUi.Core.Platforms;
+using Microsoft.Data.Sqlite;
+
+namespace DataUi.Platforms.Sqlite;
+
+public sealed class SqlitePlatform : DatabasePlatformBase
+{
+    public override DatabasePlatformKind Kind => DatabasePlatformKind.Sqlite;
+
+    public override string DisplayName => "SQLite";
+
+    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } = [AuthenticationKind.None];
+
+    public override bool IsFileBased => true;
+
+    protected override string DatabasesSql => "SELECT name FROM pragma_database_list ORDER BY seq";
+
+    protected override string ObjectsSql =>
+        """
+        SELECT NULL, name, CASE type WHEN 'view' THEN 'V' ELSE 'T' END
+        FROM sqlite_schema
+        WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\_%' ESCAPE '\'
+        """;
+
+    protected override string ColumnsSql =>
+        """
+        SELECT NULL, m.name, p.name, p.type, CASE WHEN p."notnull" = 0 THEN 1 ELSE 0 END, p.cid + 1
+        FROM sqlite_schema AS m
+        JOIN pragma_table_info(m.name) AS p
+        WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
+        """;
+
+    public override async Task<DbConnection> OpenAsync(
+        ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (string.IsNullOrWhiteSpace(profile.FilePath))
+        {
+            throw new InvalidOperationException($"Connection '{profile.Name}' has no SQLite file.");
+        }
+
+        if (!File.Exists(profile.FilePath))
+        {
+            // Opening a mistyped path would otherwise silently create an empty database.
+            throw new FileNotFoundException($"SQLite file not found: {profile.FilePath}", profile.FilePath);
+        }
+
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = profile.FilePath,
+            Mode = SqliteOpenMode.ReadWrite,
+            Pooling = true,
+            DefaultTimeout = 0,
+        }.ToString());
+
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public override string DescribeError(Exception exception) =>
+        exception is SqliteException sqlite
+            ? $"SQLite error {sqlite.SqliteErrorCode}: {sqlite.Message}"
+            : base.DescribeError(exception);
+}

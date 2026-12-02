@@ -1,0 +1,134 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Text;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Platforms;
+using Microsoft.Data.SqlClient;
+
+namespace DataUi.Platforms.SqlServer;
+
+public sealed class SqlServerPlatform(EntraTokenProvider tokens) : DatabasePlatformBase
+{
+    public override DatabasePlatformKind Kind => DatabasePlatformKind.SqlServer;
+
+    public override string DisplayName => "SQL Server / Azure SQL";
+
+    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } =
+        [AuthenticationKind.EntraInteractive, AuthenticationKind.AzureCli, AuthenticationKind.Password];
+
+    public override int? DefaultPort => 1433;
+
+    public override bool HasSchemas => true;
+
+    protected override string DatabasesSql =>
+        "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name";
+
+    protected override string ObjectsSql =>
+        """
+        SELECT s.name, o.name,
+               CASE o.type WHEN 'U' THEN 'T' WHEN 'V' THEN 'V' WHEN 'P' THEN 'P' ELSE 'F' END
+        FROM sys.objects AS o
+        JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+        WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'P', 'FN', 'IF', 'TF')
+        """;
+
+    protected override string ColumnsSql =>
+        """
+        SELECT s.name, o.name, c.name,
+               CASE
+                   WHEN t.name IN ('varchar', 'char', 'varbinary', 'binary')
+                       THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
+                   WHEN t.name IN ('nvarchar', 'nchar')
+                       THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
+                   WHEN t.name IN ('decimal', 'numeric')
+                       THEN t.name + '(' + CAST(c.precision AS varchar(3)) + ',' + CAST(c.scale AS varchar(3)) + ')'
+                   WHEN t.name IN ('datetime2', 'time', 'datetimeoffset')
+                       THEN t.name + '(' + CAST(c.scale AS varchar(3)) + ')'
+                   ELSE t.name
+               END,
+               c.is_nullable, c.column_id
+        FROM sys.columns AS c
+        JOIN sys.objects AS o ON o.object_id = c.object_id
+        JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+        JOIN sys.types AS t ON t.user_type_id = c.user_type_id
+        WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V')
+        """;
+
+    public override async Task<DbConnection> OpenAsync(
+        ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var host = profile.Host ?? "localhost";
+        var builder = new SqlConnectionStringBuilder
+        {
+            DataSource = profile.Port is { } port ? $"{host},{port.ToString(CultureInfo.InvariantCulture)}" : host,
+            InitialCatalog = database ?? profile.Database ?? string.Empty,
+            Encrypt = profile.Encrypt ? SqlConnectionEncryptOption.Mandatory : SqlConnectionEncryptOption.Optional,
+            TrustServerCertificate = profile.TrustServerCertificate,
+            ConnectTimeout = profile.ConnectTimeoutSeconds,
+            ApplicationName = "DataUi",
+            Pooling = true,
+        };
+
+        if (profile.Authentication == AuthenticationKind.Password)
+        {
+            builder.Authentication = SqlAuthenticationMethod.SqlPassword;
+            builder.UserID = profile.Username ?? string.Empty;
+            builder.Password = password ?? string.Empty;
+        }
+
+        var connection = new SqlConnection(builder.ConnectionString);
+        if (profile.Authentication is AuthenticationKind.EntraInteractive or AuthenticationKind.AzureCli)
+        {
+            connection.AccessTokenCallback = tokens.CreateCallback(profile);
+        }
+
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
+    {
+        var sql = (SqlConnection)connection;
+        void Handler(object sender, SqlInfoMessageEventArgs e)
+        {
+            foreach (SqlError error in e.Errors)
+            {
+                onMessage(ExecutionMessage.Info(error.Message));
+            }
+        }
+
+        sql.InfoMessage += Handler;
+        return new Unsubscriber(() => sql.InfoMessage -= Handler);
+    }
+
+    public override string DescribeError(Exception exception)
+    {
+        if (exception is not SqlException sql)
+        {
+            return base.DescribeError(exception);
+        }
+
+        var text = new StringBuilder();
+        foreach (SqlError error in sql.Errors)
+        {
+            if (text.Length > 0)
+            {
+                text.AppendLine();
+            }
+
+            text.Append(CultureInfo.InvariantCulture, $"Msg {error.Number}, Level {error.Class}, State {error.State}, Line {error.LineNumber}: {error.Message}");
+        }
+
+        return text.Length > 0 ? text.ToString() : sql.Message;
+    }
+}

@@ -1,0 +1,63 @@
+# 001: Main window
+
+- **Status:** Phase 0 implemented 2026-12-02; later elements proposed.
+- **Reference:** the owner's DataGrip layout (Database Explorer left, console tabs right, Database
+  Output below). The reference screenshot is deliberately not stored in the repo because it shows
+  real server data.
+
+## Layout
+
+```
+┌──────────────────────┬─┬─────────────────────────────────────────────────────────────┐
+│ Database Explorer +⟳ │ │ console_1 × │ console_2 × │                              +  │
+│ ▾ Examples           │ │ ▶ ■ [Tx: Auto] [Database ▾] [Schema ▾]           (later)    │
+│   ▾ Sample conn 1/3  │ ├─────────────────────────────────────────────────────────────┤
+│     ▾ SampleDb       │ │ 1  select * from dbo.Orders where OrderId = 42;             │
+│       ▾ dbo  2       │ │ 2                                                           │
+│         ▸ Orders     │ │                      (AvaloniaEdit, TextMate SQL)           │
+│           Customers  │ │                                                             │
+│                      │ ├═════════════════════ row splitter ══════════════════════════┤
+│                      │ │ Messages │ Results (later: Result 1, Result 2 ... per set)  │
+│                      │ │    │ id │ session_id │ login_name │ ...                     │
+│                      │ │  1 │ 1  │ 50         │ ...        │                         │
+│                      │ │  2 │ 2  │ 51         │ ...        │   (virtualised grid)    │
+├──────────────────────┴─┴─────────────────────────────────────────────────────────────┤
+│ status: connection · database · last run timings                                     │
+└──────────────────────────────────────────────────────────────────────────────────────┘
+          ↑ column splitter
+```
+
+## Behaviour (phase 0, implemented)
+
+- Explorer and work area are separated by a column splitter (explorer starts at 320 px); the
+  editor and output are separated by a row splitter (3:2).
+- Console tabs: `+` adds a console; `×` closes one; closing the last opens a fresh one.
+- Each console owns its own messages and result; the output panel shows the selected console's.
+- Run: toolbar ▶ or Ctrl+Enter (Cmd+Enter on macOS) runs the selection, else the whole console.
+- On success the output switches to Results; Messages logs each run with a timestamp and timing.
+- Results: row numbers in the row header, monospace cells, `<null>` for nulls, resizable and
+  reorderable columns, extended selection.
+- Light and dark themes follow the OS; the editor's highlighting theme follows.
+
+## Phase 1 (implemented 2026-12-02)
+
+- Explorer: optional nested folders (`Azure/Prod`), then connections; databases, schemas (SQL
+  Server), tables/views/routines and columns load on expand from the local cache, or from the
+  server the first time. Badges show counts; tooltips show when the cache was loaded. Errors
+  appear as a node in place. Toolbar and context menu: new, edit, delete, refresh (from the
+  server), open console. Double-click on a database or anything below it opens a console there.
+- Connection dialog: name, folder (suggests existing ones), platform, authentication, host and
+  port, default database, username or login hint, password with "save in OS secure store",
+  tenant ID, encryption options, SQLite file with Browse; Test connection; Save.
+- Console toolbar: run, cancel, connection picker, database picker, row limit (200 by default,
+  up to All rows). The tab header shows the connection.
+- Output: Messages plus one tab per result set, `Result N (rows)`, with `+` when the limit cut it
+  short. Errors in red, warnings in amber.
+
+## Proposed next
+
+- Transaction mode on the console toolbar; schema picker for SQL Server.
+- Closable result tabs.
+- Inline "605 ms" execution marker in the editor gutter for the statement that ran (as DataGrip).
+- Explorer: badge "N of M" for filtered databases, per-connection colour, production marker.
+- Remember splitter positions and open consoles across restarts.

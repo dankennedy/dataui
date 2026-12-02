@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>DataUi</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" />
+    <PackageReference Include="Avalonia.AvaloniaEdit" />
+    <PackageReference Include="AvaloniaEdit.TextMate" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DataUi.Core\DataUi.Core.csproj" />
+    <ProjectReference Include="..\DataUi.Storage\DataUi.Storage.csproj" />
+    <ProjectReference Include="..\DataUi.Platforms.SqlServer\DataUi.Platforms.SqlServer.csproj" />
+    <ProjectReference Include="..\DataUi.Platforms.MySql\DataUi.Platforms.MySql.csproj" />
+    <ProjectReference Include="..\DataUi.Platforms.Sqlite\DataUi.Platforms.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,161 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using AvaloniaEdit;
+using AwesomeAssertions;
+using DataUi.App;
+using DataUi.App.Services;
+using DataUi.App.ViewModels;
+using DataUi.App.Views;
+using DataUi.Core.Connections;
+
+namespace DataUi.Tests;
+
+public sealed class MainWindowTests
+{
+    [AvaloniaFact]
+    public async Task Explorer_groups_connections_in_folders_and_lazily_loads_the_schema()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+
+        var local = viewModel.Explorer.Nodes.Should().ContainSingle().Which.Should().BeOfType<FolderNodeViewModel>().Subject;
+        local.Name.Should().Be("Local");
+        var tests = local.Children.Should().ContainSingle().Which;
+        tests.Name.Should().Be("Tests");
+        var connection = tests.Children.Should().ContainSingle().Which.Should().BeOfType<ConnectionNodeViewModel>().Subject;
+
+        connection.IsExpanded = true;
+        await WaitUntil(() => connection.Children is [DatabaseNodeViewModel]);
+        var database = connection.Children[0];
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 3);
+
+        database.Children.Select(node => (node.Name, node.Kind)).Should().Equal(
+            ("customer", ExplorerNodeKind.Table),
+            ("orders", ExplorerNodeKind.Table),
+            ("order_summary", ExplorerNodeKind.View));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Console_runs_against_the_selected_database_with_the_default_200_row_limit()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        viewModel.Explorer.SelectedNode = database;
+
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        document.SelectedConnection!.Name.Should().Be("Sample");
+        document.SelectedDatabase.Should().Be("main");
+
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "select * from orders";
+        editor.TextArea.Focus().Should().BeTrue();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+        await WaitUntil(() => document.OutputTabs.Count == 2 && !document.IsExecuting);
+
+        var result = document.OutputTabs[1].Should().BeOfType<ResultTabViewModel>().Subject;
+        result.Header.Should().Be("Result 1 (200+)");
+        document.SelectedOutputTab.Should().Be(result);
+        window.GetVisualDescendants().OfType<DataGrid>().Single().Columns.Should().HaveCount(4);
+        SaveFrame(window, "main-window-results.png");
+
+        document.SelectedRowLimit = RowLimitOption.All[^1];
+        document.ExecuteCommand.Execute("select * from orders");
+        await WaitUntil(() => !document.IsExecuting && document.OutputTabs.Count == 2 && document.OutputTabs[1] != result);
+        ((ResultTabViewModel)document.OutputTabs[1]).Result.RowCount.Should().Be(1_000);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Connection_editor_validates_and_saves_into_a_normalised_folder()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await CreateServicesAsync(environment);
+        var editor = new ConnectionEditorViewModel(services, []);
+
+        editor.SelectedPlatform = services.Platforms.Get(DatabasePlatformKind.MySql);
+        editor.Name = "Reporting";
+        editor.Folder = " Cloud / MySQL / ";
+        editor.Host = "mysql.example.test";
+        await editor.SaveCommand.ExecuteAsync(null);
+        editor.StatusText.Should().Be("Enter the username.");
+
+        editor.Username = "reader";
+        editor.Password = "not-a-real-password";
+        await editor.SaveCommand.ExecuteAsync(null);
+
+        var saved = (await services.Store.GetConnectionsAsync()).Should().ContainSingle().Subject;
+        saved.Folder.Should().Be("Cloud/MySQL");
+        saved.Authentication.Should().Be(AuthenticationKind.Password);
+        (await environment.Secrets.GetAsync(Core.Storage.SecretKeys.Password(saved.Id))).Should().BeNull(
+            "an in-memory secret store is not persistent, so the password stays in the session only");
+    }
+
+    private static async Task<AppServices> CreateServicesAsync(TestEnvironment environment) =>
+        await AppServices.CreateAsync(environment.Directory, environment.Secrets, new FakeDialogService());
+
+    private static async Task<(MainWindow Window, MainWindowViewModel ViewModel)> ShowMainWindowAsync(TestEnvironment environment)
+    {
+        var services = await CreateServicesAsync(environment);
+        await services.Store.SaveConnectionAsync(environment.SampleProfile);
+        var viewModel = new MainWindowViewModel(services, new FakeDialogService());
+        var window = new MainWindow { DataContext = viewModel, Width = 1400, Height = 850 };
+        window.Show();
+        await viewModel.InitialiseAsync();
+        Dispatcher.UIThread.RunJobs();
+        return (window, viewModel);
+    }
+
+    private static async Task<ExplorerNodeViewModel> ExpandToDatabaseAsync(MainWindowViewModel viewModel)
+    {
+        var connection = viewModel.Explorer.Nodes[0].Children[0].Children[0];
+        connection.IsExpanded = true;
+        await WaitUntil(() => connection.Children is [DatabaseNodeViewModel]);
+        return connection.Children[0];
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("Condition was not met within 10 seconds.");
+            }
+
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    // Writes a rendered frame next to the test binaries for visual review of layout changes.
+    private static void SaveFrame(Window window, string fileName)
+    {
+        Dispatcher.UIThread.RunJobs();
+        using var frame = window.CaptureRenderedFrame();
+        frame?.Save(Path.Combine(AppContext.BaseDirectory, fileName), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+    }
+
+    private sealed class FakeDialogService : IDialogService
+    {
+        public async Task<bool> EditConnectionAsync(ConnectionEditorViewModel editor)
+        {
+            await editor.SaveCommand.ExecuteAsync(null);
+            return editor.Saved is not null;
+        }
+
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(true);
+
+        public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    }
+}

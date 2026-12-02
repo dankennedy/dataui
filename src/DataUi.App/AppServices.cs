@@ -1,0 +1,50 @@
+using DataUi.Core.Connections;
+using DataUi.Core.Schema;
+using DataUi.Core.Storage;
+using DataUi.Platforms.MySql;
+using DataUi.Platforms.SqlServer;
+using DataUi.Platforms.Sqlite;
+using DataUi.Storage;
+
+namespace DataUi.App;
+
+/// <summary>Composition root: the app's long-lived services, built once at startup.</summary>
+public sealed class AppServices
+{
+    private AppServices(LocalStore store, ISecretStore secrets, IPasswordPrompt passwordPrompt)
+    {
+        Store = store;
+        Secrets = secrets;
+        Platforms = new PlatformRegistry(
+        [
+            new SqlServerPlatform(new EntraTokenProvider(secrets)),
+            new MySqlPlatform(),
+            new SqlitePlatform(),
+        ]);
+        Connections = new ConnectionFactory(Platforms, secrets, passwordPrompt);
+        Schema = new SchemaService(Connections, store, TimeProvider.System);
+    }
+
+    public LocalStore Store { get; }
+
+    public ISecretStore Secrets { get; }
+
+    public PlatformRegistry Platforms { get; }
+
+    public ConnectionFactory Connections { get; }
+
+    public SchemaService Schema { get; }
+
+    /// <summary>Per-user data folder; <c>DATAUI_HOME</c> overrides it (tests, portable installs).</summary>
+    public static string DefaultHome =>
+        Environment.GetEnvironmentVariable("DATAUI_HOME") is { Length: > 0 } home
+            ? home
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DataUi");
+
+    public static async Task<AppServices> CreateAsync(
+        string home, ISecretStore? secrets, IPasswordPrompt passwordPrompt, CancellationToken cancellationToken = default)
+    {
+        var store = await LocalStore.OpenAsync(Path.Combine(home, "dataui.db"), cancellationToken).ConfigureAwait(false);
+        return new AppServices(store, secrets ?? OsSecretStore.Create(home), passwordPrompt);
+    }
+}

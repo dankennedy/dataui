@@ -1,0 +1,18 @@
+# Decisions
+
+Architecture decision records. One file per decision, numbered, never renumbered. An accepted
+decision is binding until a later record supersedes it (mark the old one `Superseded by NNNN`).
+
+Format: Status, Date, Context, Decision, Consequences. Keep each short.
+
+| # | Decision | Status |
+|---|---|---|
+| 0001 | [Native Avalonia desktop app](./0001-native-avalonia-desktop-app.md) | Accepted |
+| 0002 | [.NET 11 and the latest stable packages](./0002-dotnet-11-and-latest-packages.md) | Accepted |
+| 0003 | [Database platforms built in, behind abstractions](./0003-built-in-platforms-behind-abstractions.md) | Accepted |
+| 0004 | [Results grid: DataGrid first, benchmark gate](./0004-results-grid-datagrid-first.md) | Accepted |
+| 0005 | [Repository and package sources](./0005-repository-and-package-sources.md) | Accepted |
+| 0006 | [Phase 1 platforms and authentication](./0006-phase-1-platforms-and-authentication.md) | Accepted |
+| 0007 | [Local SQLite store](./0007-local-sqlite-store.md) | Accepted |
+| 0008 | [Console sessions and the row limit](./0008-console-sessions-and-row-limit.md) | Accepted |
+| 0009 | [Connection folders](./0009-connection-folders.md) | Accepted |

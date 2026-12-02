@@ -1,0 +1,67 @@
+using AwesomeAssertions;
+using DataUi.Core.Connections;
+using DataUi.Core.Schema;
+
+namespace DataUi.Tests;
+
+public sealed class LocalStoreTests
+{
+    [Fact]
+    public async Task Connections_round_trip_and_delete_removes_their_cache()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var profile = new ConnectionProfile
+        {
+            Name = "Azure prod",
+            Folder = "Azure/Prod",
+            Platform = DatabasePlatformKind.SqlServer,
+            Authentication = AuthenticationKind.EntraInteractive,
+            Host = "example.database.windows.net",
+            TenantId = "00000000-0000-0000-0000-000000000001",
+        };
+
+        await environment.Store.SaveConnectionAsync(profile);
+        await environment.Store.SaveDatabasesAsync(profile.Id, new DatabaseList(["one"], DateTimeOffset.Now));
+        (await environment.Store.GetConnectionsAsync()).Should().ContainSingle().Which.Should().Be(profile);
+
+        await environment.Store.DeleteConnectionAsync(profile.Id);
+
+        (await environment.Store.GetConnectionsAsync()).Should().BeEmpty();
+        (await environment.Store.GetDatabasesAsync(profile.Id)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Introspection_is_cached_and_served_without_reconnecting()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var service = new SchemaService(environment.Connections, environment.Store, TimeProvider.System);
+        var profile = environment.SampleProfile;
+
+        var live = await service.GetSchemaAsync(profile, "main", refresh: false, CancellationToken.None);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        File.Delete(environment.SampleDatabasePath);
+        var cached = await service.GetSchemaAsync(profile, "main", refresh: false, CancellationToken.None);
+
+        cached.Objects.Select(item => (item.Name, item.Kind)).Should().BeEquivalentTo(
+        [
+            ("customer", SchemaObjectKind.Table),
+            ("orders", SchemaObjectKind.Table),
+            ("order_summary", SchemaObjectKind.View),
+        ]);
+        cached.Objects.Single(item => item.Name == "orders").Columns.Select(column => (column.Name, column.DataType, column.IsNullable))
+            .Should().Equal(("order_id", "INTEGER", true), ("customer_id", "INTEGER", false), ("total", "REAL", false), ("note", "TEXT", true));
+        cached.Objects.Should().BeEquivalentTo(live.Objects);
+    }
+
+    [Fact]
+    public async Task Database_list_is_cached()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var service = new SchemaService(environment.Connections, environment.Store, TimeProvider.System);
+
+        var databases = await service.GetDatabasesAsync(environment.SampleProfile, refresh: false, CancellationToken.None);
+
+        databases.Databases.Should().Equal("main");
+        (await environment.Store.GetDatabasesAsync(environment.SampleProfile.Id))!.Databases.Should().Equal("main");
+    }
+}

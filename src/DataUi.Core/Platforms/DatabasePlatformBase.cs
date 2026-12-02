@@ -1,0 +1,142 @@
+using System.Data.Common;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Schema;
+
+namespace DataUi.Core.Platforms;
+
+/// <summary>Shared behaviour so a platform only supplies its driver, auth and introspection SQL.</summary>
+public abstract class DatabasePlatformBase : IDatabasePlatform
+{
+    public abstract DatabasePlatformKind Kind { get; }
+
+    public abstract string DisplayName { get; }
+
+    public abstract IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; }
+
+    public virtual int? DefaultPort => null;
+
+    public virtual bool IsFileBased => false;
+
+    public virtual bool HasSchemas => false;
+
+    public virtual bool ReportsRowsAffectedPerStatement => false;
+
+    /// <summary>
+    /// Lists objects in the current database. Columns, in order: schema (nullable), name, and a
+    /// kind code: <c>T</c> table, <c>V</c> view, <c>P</c> procedure, <c>F</c> function.
+    /// </summary>
+    protected abstract string ObjectsSql { get; }
+
+    /// <summary>
+    /// Lists table and view columns in the current database. Columns, in order: schema (nullable),
+    /// object name, column name, display type, is nullable (bool or 0/1), ordinal.
+    /// </summary>
+    protected abstract string ColumnsSql { get; }
+
+    protected abstract string DatabasesSql { get; }
+
+    public abstract Task<DbConnection> OpenAsync(
+        ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken);
+
+    public virtual async Task<IReadOnlyList<string>> GetDatabasesAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var databases = new List<string>();
+        await using var command = CreateCommand(connection, DatabasesSql);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            databases.Add(reader.GetString(0));
+        }
+
+        return databases;
+    }
+
+    public virtual async Task<IReadOnlyList<SchemaObject>> GetSchemaObjectsAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var columnsByObject = new Dictionary<(string? Schema, string Name), List<SchemaColumn>>();
+        await using (var command = CreateCommand(connection, ColumnsSql))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var key = (NullableString(reader, 0), reader.GetString(1));
+                if (!columnsByObject.TryGetValue(key, out var columns))
+                {
+                    columns = [];
+                    columnsByObject.Add(key, columns);
+                }
+
+                columns.Add(new SchemaColumn(
+                    reader.GetString(2),
+                    NullableString(reader, 3) ?? string.Empty,
+                    Convert.ToBoolean(reader.GetValue(4), System.Globalization.CultureInfo.InvariantCulture),
+                    Convert.ToInt32(reader.GetValue(5), System.Globalization.CultureInfo.InvariantCulture)));
+            }
+        }
+
+        var objects = new List<SchemaObject>();
+        await using (var command = CreateCommand(connection, ObjectsSql))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var schema = NullableString(reader, 0);
+                var name = reader.GetString(1);
+                var kind = reader.GetString(2).Trim() switch
+                {
+                    "T" => SchemaObjectKind.Table,
+                    "V" => SchemaObjectKind.View,
+                    "P" => SchemaObjectKind.Procedure,
+                    _ => SchemaObjectKind.Function,
+                };
+                IReadOnlyList<SchemaColumn> columns = columnsByObject.TryGetValue((schema, name), out var found)
+                    ? found.OrderBy(column => column.Ordinal).ToArray()
+                    : [];
+                objects.Add(new SchemaObject(schema, name, kind, columns));
+            }
+        }
+
+        return objects;
+    }
+
+    public virtual IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage) =>
+        NoopDisposable.Instance;
+
+    public virtual IDisposable PrepareCommand(DbCommand command, Action<ExecutionMessage> onMessage) =>
+        NoopDisposable.Instance;
+
+    public virtual string DescribeError(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Message;
+    }
+
+    protected static DbCommand CreateCommand(DbConnection connection, string sql)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return command;
+    }
+
+    private static string? NullableString(DbDataReader reader, int ordinal) =>
+        reader.IsDBNull(ordinal) ? null : Convert.ToString(reader.GetValue(ordinal), System.Globalization.CultureInfo.InvariantCulture);
+
+    protected sealed class NoopDisposable : IDisposable
+    {
+        public static NoopDisposable Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Runs <see cref="Action"/> on dispose; used to unhook driver events.</summary>
+    protected sealed class Unsubscriber(Action unsubscribe) : IDisposable
+    {
+        public void Dispose() => unsubscribe();
+    }
+}

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <PackageReference Include="Testcontainers.MySql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\DataUi.Core\DataUi.Core.csproj" />
+    <ProjectReference Include="..\..\src\DataUi.Storage\DataUi.Storage.csproj" />
+    <ProjectReference Include="..\..\src\DataUi.Platforms.SqlServer\DataUi.Platforms.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\DataUi.Platforms.MySql\DataUi.Platforms.MySql.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

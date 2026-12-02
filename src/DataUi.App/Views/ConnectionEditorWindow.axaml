@@ -1,0 +1,88 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DataUi.App.ViewModels"
+        xmlns:platforms="using:DataUi.Core.Platforms"
+        x:Class="DataUi.App.Views.ConnectionEditorWindow"
+        x:DataType="vm:ConnectionEditorViewModel"
+        Title="{Binding Title}"
+        Width="560" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <DockPanel Margin="16">
+    <Grid DockPanel.Dock="Bottom" ColumnDefinitions="Auto,*,Auto" Margin="0,16,0,0">
+      <Button Content="Test connection" Command="{Binding TestCommand}" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True" />
+        <Button Content="Save" Classes="accent" Command="{Binding SaveCommand}" IsDefault="True" />
+      </StackPanel>
+    </Grid>
+
+    <TextBlock DockPanel.Dock="Bottom" Classes="status" Margin="0,12,0,0"
+               Classes.error="{Binding StatusIsError}"
+               Text="{Binding StatusText}" IsVisible="{Binding StatusText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+    <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
+      <TextBlock Grid.Row="0" Classes="formLabel" Text="Name" />
+      <TextBox Grid.Row="0" Grid.Column="1" x:Name="NameBox" Text="{Binding Name}" />
+
+      <TextBlock Grid.Row="1" Classes="formLabel" Text="Folder" />
+      <AutoCompleteBox Grid.Row="1" Grid.Column="1" Text="{Binding Folder}" ItemsSource="{Binding ExistingFolders}"
+                       FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
+                       PlaceholderText="Optional; nest with '/', e.g. Azure/Prod" />
+
+      <TextBlock Grid.Row="2" Classes="formLabel" Text="Platform" />
+      <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch"
+                ItemsSource="{Binding Platforms}" SelectedItem="{Binding SelectedPlatform}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate DataType="platforms:IDatabasePlatform">
+            <TextBlock Text="{Binding DisplayName}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+
+      <TextBlock Grid.Row="3" Classes="formLabel" Text="Authentication" IsVisible="{Binding ShowAuthentication}" />
+      <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" IsVisible="{Binding ShowAuthentication}"
+                ItemsSource="{Binding AuthenticationOptions}" SelectedItem="{Binding SelectedAuthentication}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate DataType="vm:AuthenticationOption">
+            <TextBlock Text="{Binding DisplayName}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+
+      <TextBlock Grid.Row="4" Classes="formLabel" Text="Host" IsVisible="{Binding IsServerBased}" />
+      <Grid Grid.Row="4" Grid.Column="1" ColumnDefinitions="*,8,110" IsVisible="{Binding IsServerBased}">
+        <TextBox Text="{Binding Host}" PlaceholderText="server.database.windows.net" />
+        <TextBox Grid.Column="2" Text="{Binding PortText}" PlaceholderText="{Binding PortWatermark}" ToolTip.Tip="Port" />
+      </Grid>
+
+      <TextBlock Grid.Row="5" Classes="formLabel" Text="Database" IsVisible="{Binding IsServerBased}" />
+      <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Database}" PlaceholderText="Optional; server default if blank"
+               IsVisible="{Binding IsServerBased}" />
+
+      <TextBlock Grid.Row="6" Classes="formLabel" Text="{Binding UsernameLabel}" IsVisible="{Binding ShowUsername}" />
+      <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Username}" IsVisible="{Binding ShowUsername}" />
+
+      <TextBlock Grid.Row="7" Classes="formLabel" Text="Password" IsVisible="{Binding UsesPassword}" />
+      <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Password}" PasswordChar="•" RevealPassword="False"
+               PlaceholderText="{Binding PasswordWatermark}" IsVisible="{Binding UsesPassword}" />
+
+      <CheckBox Grid.Row="8" Grid.Column="1" Content="Save password in the OS secure store"
+                IsChecked="{Binding SavePassword}" IsVisible="{Binding UsesPassword}" />
+
+      <TextBlock Grid.Row="9" Classes="formLabel" Text="Tenant ID" IsVisible="{Binding UsesEntra}" />
+      <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding TenantId}" PlaceholderText="Optional; account's home tenant if blank"
+               IsVisible="{Binding UsesEntra}" />
+
+      <StackPanel Grid.Row="10" Grid.Column="1" Orientation="Horizontal" Spacing="16" IsVisible="{Binding IsServerBased}">
+        <CheckBox Content="Require encryption" IsChecked="{Binding Encrypt}" />
+        <CheckBox Content="Trust server certificate" IsChecked="{Binding TrustServerCertificate}" IsVisible="{Binding IsSqlServer}" />
+      </StackPanel>
+
+      <TextBlock Grid.Row="11" Classes="formLabel" Text="Database file" IsVisible="{Binding IsFileBased}" />
+      <Grid Grid.Row="11" Grid.Column="1" ColumnDefinitions="*,8,Auto" IsVisible="{Binding IsFileBased}">
+        <TextBox Text="{Binding FilePath}" PlaceholderText="Path to an existing .db / .sqlite file" />
+        <Button Grid.Column="2" x:Name="BrowseButton" Content="Browse…" />
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

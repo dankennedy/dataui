@@ -1,0 +1,48 @@
+using System.Data.Common;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Schema;
+
+namespace DataUi.Core.Platforms;
+
+/// <summary>
+/// Everything that differs between database engines. Platforms are compiled in and registered in
+/// the app's composition root (decision 0003); derive from <see cref="DatabasePlatformBase"/>.
+/// </summary>
+public interface IDatabasePlatform
+{
+    DatabasePlatformKind Kind { get; }
+
+    string DisplayName { get; }
+
+    IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; }
+
+    /// <summary>Null for file-based platforms.</summary>
+    int? DefaultPort { get; }
+
+    bool IsFileBased { get; }
+
+    /// <summary>Whether objects are grouped in schemas below a database (SQL Server).</summary>
+    bool HasSchemas { get; }
+
+    /// <summary>Opens a connection on <paramref name="database"/> (or the profile's default).</summary>
+    /// <param name="password">The resolved password for password authentication, else null.</param>
+    Task<DbConnection> OpenAsync(ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<string>> GetDatabasesAsync(DbConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>Tables, views and routines (with columns) of the connection's current database.</summary>
+    Task<IReadOnlyList<SchemaObject>> GetSchemaObjectsAsync(DbConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>Routes server messages (PRINT, notices, warnings) to <paramref name="onMessage"/> until disposed.</summary>
+    IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage);
+
+    /// <summary>Hooks per-statement events on a command (e.g. rows affected) until disposed.</summary>
+    IDisposable PrepareCommand(DbCommand command, Action<ExecutionMessage> onMessage);
+
+    /// <summary>True when <see cref="PrepareCommand"/> already reports rows affected per statement.</summary>
+    bool ReportsRowsAffectedPerStatement { get; }
+
+    /// <summary>Formats a driver error for the Messages output, including position where known.</summary>
+    string DescribeError(Exception exception);
+}

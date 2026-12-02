@@ -1,0 +1,120 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DataUi.App.ViewModels"
+        xmlns:views="using:DataUi.App.Views"
+        x:Class="DataUi.App.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="DataUi"
+        Width="1400" Height="850" MinWidth="640" MinHeight="400"
+        WindowStartupLocation="CenterScreen">
+
+  <Grid RowDefinitions="*,Auto">
+    <!-- Explorer | editor + output. Pane sizes are star-based so they scale with the window. -->
+    <Grid Grid.Row="0" x:Name="ShellGrid" ColumnDefinitions="320,4,*">
+
+      <!-- Database explorer -->
+      <DockPanel Grid.Column="0" x:Name="ExplorerPane">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+          <TextBlock Classes="paneTitle" Text="Database Explorer" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,4,0">
+            <Button Classes="toolbar" ToolTip.Tip="New connection" Command="{Binding NewConnectionCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconAdd}" />
+            </Button>
+            <Button Classes="toolbar" ToolTip.Tip="Edit connection" Command="{Binding EditConnectionCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconEdit}" />
+            </Button>
+            <Button Classes="toolbar" ToolTip.Tip="Refresh from the server" Command="{Binding RefreshCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconRefresh}" />
+            </Button>
+            <Button Classes="toolbar" ToolTip.Tip="Open a console on the selection" Command="{Binding OpenConsoleCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconConsole}" />
+            </Button>
+          </StackPanel>
+        </Grid>
+        <TreeView x:Name="ExplorerTree"
+                  ItemsSource="{Binding Explorer.Nodes}"
+                  SelectedItem="{Binding Explorer.SelectedNode, Mode=TwoWay}">
+          <TreeView.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Open console" Command="{Binding OpenConsoleCommand}" />
+              <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" />
+              <Separator />
+              <MenuItem Header="New connection…" Command="{Binding NewConnectionCommand}" />
+              <MenuItem Header="Edit connection…" Command="{Binding EditConnectionCommand}" />
+              <MenuItem Header="Delete connection…" Command="{Binding DeleteConnectionCommand}" />
+            </ContextMenu>
+          </TreeView.ContextMenu>
+          <TreeView.Styles>
+            <Style Selector="TreeViewItem" x:DataType="vm:ExplorerNodeViewModel">
+              <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              <Setter Property="MinHeight" Value="24" />
+            </Style>
+          </TreeView.Styles>
+          <TreeView.ItemTemplate>
+            <TreeDataTemplate DataType="vm:ExplorerNodeViewModel" ItemsSource="{Binding Children}">
+              <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
+                <PathIcon Classes="glyph"
+                          Data="{Binding IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                <TextBlock Classes="badge" Text="{Binding Badge}" IsVisible="{Binding Badge, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+            </TreeDataTemplate>
+          </TreeView.ItemTemplate>
+        </TreeView>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" />
+
+      <!-- Consoles (top) and output for the selected console (bottom) -->
+      <Grid Grid.Column="2" x:Name="WorkGrid" RowDefinitions="3*,4,2*" MinWidth="200">
+        <DockPanel Grid.Row="0">
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+            <TabStrip x:Name="ConsoleTabs"
+                      ItemsSource="{Binding Documents}"
+                      SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
+              <TabStrip.ItemTemplate>
+                <DataTemplate DataType="vm:QueryDocumentViewModel">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
+                    <Button Classes="toolbar" Padding="2" ToolTip.Tip="Close console"
+                            Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CloseConsoleCommand}"
+                            CommandParameter="{Binding}">
+                      <TextBlock Text="×" FontSize="12" />
+                    </Button>
+                  </StackPanel>
+                </DataTemplate>
+              </TabStrip.ItemTemplate>
+            </TabStrip>
+            <Button Grid.Column="1" Classes="toolbar" Margin="4,0" ToolTip.Tip="New console"
+                    Command="{Binding OpenConsoleCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconAdd}" />
+            </Button>
+          </Grid>
+          <ContentControl Content="{Binding SelectedDocument}">
+            <ContentControl.DataTemplates>
+              <DataTemplate DataType="vm:QueryDocumentViewModel">
+                <views:QueryEditorView />
+              </DataTemplate>
+            </ContentControl.DataTemplates>
+          </ContentControl>
+        </DockPanel>
+
+        <GridSplitter Grid.Row="1" ResizeDirection="Rows" />
+
+        <ContentControl Grid.Row="2" Content="{Binding SelectedDocument}">
+          <ContentControl.DataTemplates>
+            <DataTemplate DataType="vm:QueryDocumentViewModel">
+              <views:OutputPanelView />
+            </DataTemplate>
+          </ContentControl.DataTemplates>
+        </ContentControl>
+      </Grid>
+    </Grid>
+
+    <!-- Status bar -->
+    <Border Grid.Row="1" Padding="8,3"
+            BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <TextBlock FontSize="11" Opacity="0.7" Text="{Binding StatusText}" ToolTip.Tip="{Binding DataLocation}" />
+    </Border>
+  </Grid>
+</Window>

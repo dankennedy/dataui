@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DataUi.App.Views.ResultsGridView">
+  <Grid>
+    <DataGrid x:Name="Grid"
+              IsReadOnly="True"
+              AutoGenerateColumns="False"
+              CanUserReorderColumns="True"
+              CanUserResizeColumns="True"
+              CanUserSortColumns="False"
+              HeadersVisibility="All"
+              GridLinesVisibility="All"
+              SelectionMode="Extended"
+              RowHeight="22"
+              RowHeaderWidth="56" />
+    <TextBlock x:Name="EmptyText" Text="Run a statement to see results."
+               HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6" />
+  </Grid>
+</UserControl>

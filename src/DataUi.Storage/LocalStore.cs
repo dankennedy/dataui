@@ -1,0 +1,346 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Schema;
+using DataUi.Core.Storage;
+using Microsoft.Data.Sqlite;
+
+namespace DataUi.Storage;
+
+/// <summary>
+/// The per-user SQLite database holding connection profiles, cached introspection and query
+/// history (decision 0007). Each call opens a pooled connection, so the store is safe to use from
+/// any thread.
+/// </summary>
+public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistoryStore
+{
+    // Stored instead of NULL so (connection, database, schema, name) can be a primary key.
+    private const string NoSchema = "";
+
+    private readonly string connectionString;
+
+    private LocalStore(string databasePath)
+    {
+        DatabasePath = databasePath;
+        connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = true,
+        }.ToString();
+    }
+
+    public string DatabasePath { get; }
+
+    public static async Task<LocalStore> OpenAsync(string databasePath, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(databasePath))!);
+        var store = new LocalStore(databasePath);
+        await LocalStoreSchema.UpgradeAsync(store.connectionString, cancellationToken).ConfigureAwait(false);
+        return store;
+    }
+
+    public async Task<IReadOnlyList<ConnectionProfile>> GetConnectionsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(connection, "SELECT profile_json FROM connection ORDER BY folder, name COLLATE NOCASE");
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var profiles = new List<ConnectionProfile>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (JsonSerializer.Deserialize(reader.GetString(0), StoreJsonContext.Default.ConnectionProfile) is { } profile)
+            {
+                profiles.Add(profile);
+            }
+        }
+
+        return profiles;
+    }
+
+    public async Task SaveConnectionAsync(ConnectionProfile profile, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            INSERT INTO connection (id, name, folder, profile_json, updated_at)
+            VALUES ($id, $name, $folder, $json, $updated)
+            ON CONFLICT (id) DO UPDATE SET
+                name = excluded.name, folder = excluded.folder,
+                profile_json = excluded.profile_json, updated_at = excluded.updated_at
+            """);
+        command.Parameters.AddWithValue("$id", Key(profile.Id));
+        command.Parameters.AddWithValue("$name", profile.Name);
+        command.Parameters.AddWithValue("$folder", (object?)profile.Folder ?? DBNull.Value);
+        command.Parameters.AddWithValue("$json", JsonSerializer.Serialize(profile, StoreJsonContext.Default.ConnectionProfile));
+        command.Parameters.AddWithValue("$updated", Timestamp(DateTimeOffset.Now));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteConnectionAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var table in new[] { "cached_column", "cached_object", "cached_schema", "cached_database_list", "connection" })
+        {
+            var keyColumn = table == "connection" ? "id" : "connection_id";
+            await using var command = Command(connection, $"DELETE FROM {table} WHERE {keyColumn} = $id", transaction);
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DatabaseList?> GetDatabasesAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(connection, "SELECT names_json, loaded_at FROM cached_database_list WHERE connection_id = $id");
+        command.Parameters.AddWithValue("$id", Key(connectionId));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var names = JsonSerializer.Deserialize(reader.GetString(0), StoreJsonContext.Default.StringArray) ?? [];
+        return new DatabaseList(names, ParseTimestamp(reader.GetString(1)));
+    }
+
+    public async Task SaveDatabasesAsync(Guid connectionId, DatabaseList databases, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(databases);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            INSERT INTO cached_database_list (connection_id, names_json, loaded_at) VALUES ($id, $names, $loaded)
+            ON CONFLICT (connection_id) DO UPDATE SET names_json = excluded.names_json, loaded_at = excluded.loaded_at
+            """);
+        command.Parameters.AddWithValue("$id", Key(connectionId));
+        command.Parameters.AddWithValue("$names", JsonSerializer.Serialize([.. databases.Databases], StoreJsonContext.Default.StringArray));
+        command.Parameters.AddWithValue("$loaded", Timestamp(databases.LoadedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DatabaseSchema?> GetSchemaAsync(Guid connectionId, string database, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        DateTimeOffset loadedAt;
+        await using (var command = Command(connection, "SELECT loaded_at FROM cached_schema WHERE connection_id = $id AND database = $db"))
+        {
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            command.Parameters.AddWithValue("$db", database);
+            if (await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not string loaded)
+            {
+                return null;
+            }
+
+            loadedAt = ParseTimestamp(loaded);
+        }
+
+        var columns = new Dictionary<(string Schema, string Name), List<SchemaColumn>>();
+        await using (var command = Command(
+            connection,
+            """
+            SELECT schema_name, object_name, name, data_type, is_nullable, ordinal FROM cached_column
+            WHERE connection_id = $id AND database = $db ORDER BY schema_name, object_name, ordinal
+            """))
+        {
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            command.Parameters.AddWithValue("$db", database);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var key = (reader.GetString(0), reader.GetString(1));
+                if (!columns.TryGetValue(key, out var list))
+                {
+                    list = [];
+                    columns.Add(key, list);
+                }
+
+                list.Add(new SchemaColumn(reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetInt32(5)));
+            }
+        }
+
+        var objects = new List<SchemaObject>();
+        await using (var command = Command(
+            connection,
+            "SELECT schema_name, name, kind FROM cached_object WHERE connection_id = $id AND database = $db ORDER BY schema_name, name COLLATE NOCASE"))
+        {
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            command.Parameters.AddWithValue("$db", database);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var schema = reader.GetString(0);
+                var name = reader.GetString(1);
+                objects.Add(new SchemaObject(
+                    schema == NoSchema ? null : schema,
+                    name,
+                    (SchemaObjectKind)reader.GetInt32(2),
+                    columns.TryGetValue((schema, name), out var list) ? list : []));
+            }
+        }
+
+        return new DatabaseSchema(database, objects, loadedAt);
+    }
+
+    public async Task SaveSchemaAsync(Guid connectionId, DatabaseSchema schema, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        var id = Key(connectionId);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var table in new[] { "cached_column", "cached_object", "cached_schema" })
+        {
+            await using var delete = Command(connection, $"DELETE FROM {table} WHERE connection_id = $id AND database = $db", transaction);
+            delete.Parameters.AddWithValue("$id", id);
+            delete.Parameters.AddWithValue("$db", schema.Database);
+            await delete.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var insert = Command(connection, "INSERT INTO cached_schema (connection_id, database, loaded_at) VALUES ($id, $db, $loaded)", transaction))
+        {
+            insert.Parameters.AddWithValue("$id", id);
+            insert.Parameters.AddWithValue("$db", schema.Database);
+            insert.Parameters.AddWithValue("$loaded", Timestamp(schema.LoadedAt));
+            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // One prepared command per table, re-bound per row: large schemas insert in milliseconds.
+        await using var insertObject = Command(
+            connection,
+            "INSERT OR REPLACE INTO cached_object (connection_id, database, schema_name, name, kind) VALUES ($id, $db, $schema, $name, $kind)",
+            transaction);
+        var objectSchema = insertObject.Parameters.Add("$schema", SqliteType.Text);
+        var objectName = insertObject.Parameters.Add("$name", SqliteType.Text);
+        var objectKind = insertObject.Parameters.Add("$kind", SqliteType.Integer);
+        insertObject.Parameters.AddWithValue("$id", id);
+        insertObject.Parameters.AddWithValue("$db", schema.Database);
+
+        await using var insertColumn = Command(
+            connection,
+            """
+            INSERT OR REPLACE INTO cached_column (connection_id, database, schema_name, object_name, name, data_type, is_nullable, ordinal)
+            VALUES ($id, $db, $schema, $object, $name, $type, $nullable, $ordinal)
+            """,
+            transaction);
+        var columnSchema = insertColumn.Parameters.Add("$schema", SqliteType.Text);
+        var columnObject = insertColumn.Parameters.Add("$object", SqliteType.Text);
+        var columnName = insertColumn.Parameters.Add("$name", SqliteType.Text);
+        var columnType = insertColumn.Parameters.Add("$type", SqliteType.Text);
+        var columnNullable = insertColumn.Parameters.Add("$nullable", SqliteType.Integer);
+        var columnOrdinal = insertColumn.Parameters.Add("$ordinal", SqliteType.Integer);
+        insertColumn.Parameters.AddWithValue("$id", id);
+        insertColumn.Parameters.AddWithValue("$db", schema.Database);
+
+        foreach (var item in schema.Objects)
+        {
+            objectSchema.Value = item.Schema ?? NoSchema;
+            objectName.Value = item.Name;
+            objectKind.Value = (int)item.Kind;
+            await insertObject.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+
+            foreach (var column in item.Columns)
+            {
+                columnSchema.Value = item.Schema ?? NoSchema;
+                columnObject.Value = item.Name;
+                columnName.Value = column.Name;
+                columnType.Value = column.DataType;
+                columnNullable.Value = column.IsNullable ? 1 : 0;
+                columnOrdinal.Value = column.Ordinal;
+                await insertColumn.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            INSERT INTO query_history (connection_id, database, sql, started_at, duration_ms, rows_fetched, status, error)
+            VALUES ($connection, $db, $sql, $started, $duration, $rows, $status, $error)
+            """);
+        command.Parameters.AddWithValue("$connection", Key(entry.ConnectionId));
+        command.Parameters.AddWithValue("$db", (object?)entry.Database ?? DBNull.Value);
+        command.Parameters.AddWithValue("$sql", entry.Sql);
+        command.Parameters.AddWithValue("$started", Timestamp(entry.StartedAt));
+        command.Parameters.AddWithValue("$duration", (long)entry.Duration.TotalMilliseconds);
+        command.Parameters.AddWithValue("$rows", entry.RowsFetched);
+        command.Parameters.AddWithValue("$status", (int)entry.Status);
+        command.Parameters.AddWithValue("$error", (object?)entry.ErrorMessage ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<QueryHistoryEntry>> GetRecentAsync(int count, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            SELECT id, connection_id, database, sql, started_at, duration_ms, rows_fetched, status, error
+            FROM query_history ORDER BY id DESC LIMIT $count
+            """);
+        command.Parameters.AddWithValue("$count", count);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var entries = new List<QueryHistoryEntry>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            entries.Add(new QueryHistoryEntry(
+                Guid.ParseExact(reader.GetString(1), "N"),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetString(3),
+                ParseTimestamp(reader.GetString(4)),
+                TimeSpan.FromMilliseconds(reader.GetInt64(5)),
+                reader.GetInt64(6),
+                (ExecutionStatus)reader.GetInt32(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8))
+            {
+                Id = reader.GetInt64(0),
+            });
+        }
+
+        return entries;
+    }
+
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+        return connection;
+    }
+
+    private static SqliteCommand Command(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.Transaction = transaction;
+        return command;
+    }
+
+    private static string Key(Guid id) => id.ToString("N");
+
+    private static string Timestamp(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
+
+    private static DateTimeOffset ParseTimestamp(string value) =>
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+}
+
+[JsonSourceGenerationOptions(WriteIndented = false, UseStringEnumConverter = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(ConnectionProfile))]
+[JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal sealed partial class StoreJsonContext : JsonSerializerContext;

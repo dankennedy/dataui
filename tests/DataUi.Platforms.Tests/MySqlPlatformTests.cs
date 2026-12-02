@@ -1,0 +1,76 @@
+using AwesomeAssertions;
+using DataUi.Core.Execution;
+using DataUi.Core.Schema;
+
+namespace DataUi.Platforms.Tests;
+
+public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MySqlFixture>
+{
+    [Fact]
+    public async Task Lists_databases_and_introspects_tables_views_and_columns()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        var platform = fixture.Connections.Platforms.Get(fixture.Profile.Platform);
+        await using var connection = await fixture.Connections.OpenAsync(fixture.Profile, "sales", CancellationToken.None);
+
+        var databases = await platform.GetDatabasesAsync(connection, CancellationToken.None);
+        var objects = await platform.GetSchemaObjectsAsync(connection, CancellationToken.None);
+
+        databases.Should().Contain(["sales", "mysql"]);
+        objects.Select(item => (item.Schema, item.Name, item.Kind)).Should().BeEquivalentTo(
+        [
+            ((string?)null, "customer", SchemaObjectKind.Table),
+            ((string?)null, "orders", SchemaObjectKind.Table),
+            ((string?)null, "big_customer", SchemaObjectKind.View),
+        ]);
+        objects.Single(item => item.Name == "customer").Columns.Select(column => (column.Name, column.DataType, column.IsNullable)).Should().Equal(
+            ("customer_id", "int", false),
+            ("name", "varchar(50)", false),
+            ("balance", "decimal(10,2)", true));
+    }
+
+    [Fact]
+    public async Task Session_keeps_user_variables_and_limits_rows()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+
+        await session.ExecuteAsync("SET @threshold = 995;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
+        var result = await session.ExecuteAsync(
+            "SELECT * FROM orders ORDER BY order_id; SELECT COUNT(*) FROM orders WHERE order_id > @threshold;",
+            ExecutionOptions.Default,
+            _ => { },
+            CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Succeeded);
+        result.ResultSets.Select(set => set.RowCount).Should().Equal(200, 1);
+        result.ResultSets[0].HasMoreRows.Should().BeTrue();
+        result.ResultSets[1].Rows[0][0].Should().Be(5L);
+    }
+
+    [Fact]
+    public async Task Changing_database_switches_in_place()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+        await session.ExecuteAsync("SET @kept = 1;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
+
+        await session.ChangeDatabaseAsync("mysql", _ => { }, CancellationToken.None);
+        var result = await session.ExecuteAsync("SELECT DATABASE(), @kept;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
+
+        result.ResultSets[0].Rows[0][0].Should().Be("mysql");
+        result.ResultSets[0].Rows[0][1].Should().Be(1L);
+    }
+
+    [Fact]
+    public async Task Errors_include_the_server_error_number()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+
+        var result = await session.ExecuteAsync("SELECT * FROM missing", ExecutionOptions.Default, _ => { }, CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Failed);
+        result.ErrorMessage.Should().StartWith("Error 1146 (42S02):");
+    }
+}

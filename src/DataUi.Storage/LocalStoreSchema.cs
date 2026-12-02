@@ -1,0 +1,101 @@
+using Microsoft.Data.Sqlite;
+
+namespace DataUi.Storage;
+
+/// <summary>
+/// Ordered schema upgrades tracked with <c>PRAGMA user_version</c>. Append new steps; never edit
+/// a step that has shipped.
+/// </summary>
+internal static class LocalStoreSchema
+{
+    private static readonly string[] Steps =
+    [
+        """
+        CREATE TABLE IF NOT EXISTS connection (
+            id TEXT NOT NULL PRIMARY KEY,
+            name TEXT NOT NULL,
+            folder TEXT NULL,
+            profile_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS cached_database_list (
+            connection_id TEXT NOT NULL PRIMARY KEY,
+            names_json TEXT NOT NULL,
+            loaded_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS cached_schema (
+            connection_id TEXT NOT NULL,
+            database TEXT NOT NULL,
+            loaded_at TEXT NOT NULL,
+            PRIMARY KEY (connection_id, database)
+        );
+
+        CREATE TABLE IF NOT EXISTS cached_object (
+            connection_id TEXT NOT NULL,
+            database TEXT NOT NULL,
+            schema_name TEXT NOT NULL,
+            name TEXT NOT NULL,
+            kind INTEGER NOT NULL,
+            PRIMARY KEY (connection_id, database, schema_name, name)
+        ) WITHOUT ROWID;
+
+        CREATE TABLE IF NOT EXISTS cached_column (
+            connection_id TEXT NOT NULL,
+            database TEXT NOT NULL,
+            schema_name TEXT NOT NULL,
+            object_name TEXT NOT NULL,
+            name TEXT NOT NULL,
+            data_type TEXT NOT NULL,
+            is_nullable INTEGER NOT NULL,
+            ordinal INTEGER NOT NULL,
+            PRIMARY KEY (connection_id, database, schema_name, object_name, name)
+        ) WITHOUT ROWID;
+
+        CREATE TABLE IF NOT EXISTS query_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            connection_id TEXT NOT NULL,
+            database TEXT NULL,
+            sql TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            rows_fetched INTEGER NOT NULL,
+            status INTEGER NOT NULL,
+            error TEXT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS ix_query_history_connection ON query_history (connection_id, id);
+        """,
+    ];
+
+    public static async Task UpgradeAsync(string connectionString, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+
+        await using (var wal = connection.CreateCommand())
+        {
+            // WAL lets explorer reads proceed while history and cache writes happen.
+            wal.CommandText = "PRAGMA journal_mode = WAL;";
+            await wal.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        long version;
+        await using (var read = connection.CreateCommand())
+        {
+            read.CommandText = "PRAGMA user_version;";
+            version = (long)(await read.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) ?? 0L);
+        }
+
+        for (var step = (int)version; step < Steps.Length; step++)
+        {
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"{Steps[step]}\nPRAGMA user_version = {step + 1};";
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+}

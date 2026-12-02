@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             xmlns:conn="using:DataUi.Core.Connections"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="DataUi.App.Views.QueryEditorView"
+             x:DataType="vm:QueryDocumentViewModel">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="4,2"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <Button x:Name="RunButton" Classes="toolbar" ToolTip.Tip="Execute selection or console (Ctrl+Enter)">
+          <PathIcon Classes="glyph" Foreground="#2E9E4F" Data="{StaticResource IconRun}" />
+        </Button>
+        <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">
+          <PathIcon Classes="glyph" Data="{StaticResource IconStop}" />
+        </Button>
+        <ComboBox x:Name="ConnectionPicker" MinWidth="180" MaxWidth="280" PlaceholderText="Choose connection"
+                  ToolTip.Tip="Connection"
+                  ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="conn:ConnectionProfile">
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <ComboBox x:Name="DatabasePicker" MinWidth="140" MaxWidth="260" PlaceholderText="Database"
+                  ToolTip.Tip="Database"
+                  ItemsSource="{Binding Databases}" SelectedItem="{Binding SelectedDatabase, Mode=TwoWay}" />
+        <ComboBox x:Name="RowLimitPicker" MinWidth="110" ToolTip.Tip="Maximum rows fetched per result"
+                  ItemsSource="{x:Static vm:RowLimitOption.All}" SelectedItem="{Binding SelectedRowLimit, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="vm:RowLimitOption">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsExecuting}"
+                     Width="80" MinWidth="0" Margin="8,0" VerticalAlignment="Center" />
+      </StackPanel>
+    </Border>
+    <ae:TextEditor x:Name="Editor"
+                   Document="{Binding Document}"
+                   ShowLineNumbers="True"
+                   FontFamily="{StaticResource CodeFontFamily}"
+                   FontSize="13"
+                   HorizontalScrollBarVisibility="Auto"
+                   VerticalScrollBarVisibility="Auto" />
+  </DockPanel>
+</UserControl>

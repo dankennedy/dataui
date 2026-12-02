@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DataUi.App/DataUi.App.csproj" />
+    <Project Path="src/DataUi.Core/DataUi.Core.csproj" />
+    <Project Path="src/DataUi.Storage/DataUi.Storage.csproj" />
+    <Project Path="src/DataUi.Platforms.MySql/DataUi.Platforms.MySql.csproj" />
+    <Project Path="src/DataUi.Platforms.Sqlite/DataUi.Platforms.Sqlite.csproj" />
+    <Project Path="src/DataUi.Platforms.SqlServer/DataUi.Platforms.SqlServer.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DataUi.Platforms.Tests/DataUi.Platforms.Tests.csproj" />
+    <Project Path="tests/DataUi.Tests/DataUi.Tests.csproj" />
+  </Folder>
+</Solution>
