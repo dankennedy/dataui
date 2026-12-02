@@ -6,6 +6,24 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-02 (late evening): Entra for PostgreSQL/MySQL, port default, 500 rows
+
+- **Merged** `feat/postgres-streaming-fira-code` into `main` (fast-forward) on the owner's "yes";
+  read that as also answering Q-01 (docs straight to `main`, code via branch).
+- **Entra (decision 0014):** `EntraTokenProvider` moved to a new `DataUi.Identity` project behind
+  `IAccessTokenSource` (Core). PostgreSQL and MySQL offer Entra interactive and Azure CLI. The token
+  for the `ossrdbms-aad` scope is sent as the password with TLS forced, and the username (the
+  Entra-mapped database user) is required.
+- **Dialog:** port filled with the platform default and kept in step with platform changes until
+  edited. A platform change resets authentication to that platform's usual kind (otherwise a new
+  MySQL connection inherited SQL Server's Entra default).
+- **Row limit:** default 500; options 500 / 1,000 / 10,000 / 100,000 / All.
+- **Tests:** 21 + 16 green. The Entra wiring is proven in containers with a fake token: a database
+  user whose password is the token, with PostgreSQL TLS enabled via the image's snakeoil
+  certificate.
+- **Next:** owner merges `feat/entra-oss-port-default`; real Entra checks by hand; grid benchmark;
+  phase 2.
+
 ## 2026-12-02 (evening): Repo published; PostgreSQL, streaming, Alt+X, Fira Code
 
 - **Repo:** private `dankennedy/dataui` created; baseline committed to `main` with the personal

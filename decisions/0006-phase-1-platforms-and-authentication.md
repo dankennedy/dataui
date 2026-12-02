@@ -8,9 +8,9 @@
 | Platform | Authentication |
 |---|---|
 | SQL Server / Azure SQL | Microsoft Entra interactive (browser), Azure CLI credential, SQL username/password |
-| MySQL | Username/password |
+| MySQL | Username/password; Entra interactive and Azure CLI from decision 0014 |
 | SQLite | File path, no authentication |
-| PostgreSQL | Username/password (added later on 2026-12-02, decision 0010) |
+| PostgreSQL | Username/password (decision 0010); Entra interactive and Azure CLI (decision 0014) |
 
 Both Entra modes get tokens from Azure.Identity (`InteractiveBrowserCredential`,
 `AzureCliCredential`) and hand them to SqlClient through `SqlConnection.AccessTokenCallback`,

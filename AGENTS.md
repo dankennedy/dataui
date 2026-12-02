@@ -37,6 +37,7 @@ Run `/catch-up` (Claude Code; defined in `.claude/commands/catch-up.md`), or rea
 | `src/DataUi.App` | Avalonia desktop app: views, view models, dialogs, composition root (`AppServices`). Assembly name `DataUi`. |
 | `src/DataUi.Core` | UI-free core: connection profiles, platform abstractions (`IDatabasePlatform`, `DatabasePlatformBase`), console sessions and execution, schema service. |
 | `src/DataUi.Storage` | Local SQLite store (profiles, introspection cache, query history) and the OS secret store. |
+| `src/DataUi.Identity` | Microsoft Entra token provider (Azure.Identity) behind `IAccessTokenSource`, shared by all server platforms. |
 | `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), PostgreSql, MySql, Sqlite. |
 | `tests/DataUi.Tests` | Unit, SQLite end-to-end and Avalonia headless UI tests. |
 | `tests/DataUi.Platforms.Tests` | SQL Server, PostgreSQL and MySQL integration tests in Docker containers; skipped when Docker is unreachable. |
@@ -100,7 +101,7 @@ More in [docs/development.md](./docs/development.md).
   remote exists; Conventional Commits (`feat(app): ...`, `docs(plans): ...`).
 - Documentation-only commits (`plans/`, `designs/`, `decisions/`, `questions/`, `memory/`,
   `docs/`, and root `*.md`) may go straight to `main`. Anything touching `src/`, `tests/`, build
-  files or `.claude/` goes through a branch. *(Proposed; confirm in [questions](./questions/README.md) Q-01.)*
+  files or `.claude/` goes through a branch, merged when the owner says so (Q-01, 2026-12-02).
 
 ## Session continuity (works across machines)
 

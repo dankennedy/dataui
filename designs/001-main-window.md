@@ -48,13 +48,14 @@
   appear as a node in place. Toolbar and context menu: new, edit, delete, refresh (from the
   server), open console. Double-click on a database or anything below it opens a console there.
 - Connection dialog: name, folder (suggests existing ones), platform, authentication, host and
-  port, default database, username or login hint, password with "save in OS secure store",
+  port (filled with the platform default), default database, username, login hint or Entra
+  database user, password with "save in OS secure store",
   tenant ID, encryption options, SQLite file with Browse; Test connection; Save.
-- Console toolbar: run, cancel, connection picker, database picker, row limit (200 by default,
+- Console toolbar: run, cancel, connection picker, database picker, row limit (500 by default,
   up to All rows). The tab header shows the connection.
 - Output: Messages plus one tab per result set. Results stream in: the first result tab is selected
   as soon as its columns are known and rows appear while the query runs. Headers read
-  `Result 1 (1,500…)` while fetching, `(200+)` when the limit cut it short. Errors in red, warnings
+  `Result 1 (1,500…)` while fetching, `(500+)` when the limit cut it short. Errors in red, warnings
   in amber.
 - Code font: bundled Fira Code in the editor, result cells and messages.
 

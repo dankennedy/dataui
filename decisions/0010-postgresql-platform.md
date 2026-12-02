@@ -19,4 +19,4 @@ username/password authentication, schemas in the explorer, and notices (`RAISE N
 - Until statements are split (phase 2), a multi-statement run is sent as one batch, which
   PostgreSQL executes as one implicit transaction: statements that refuse to run inside a
   transaction (`CREATE DATABASE`, `VACUUM`, `CREATE INDEX CONCURRENTLY`) must be run on their own.
-- Entra authentication for Azure Database for PostgreSQL is not included (Q-16).
+- Entra authentication for Azure Database for PostgreSQL was added in decision 0014.

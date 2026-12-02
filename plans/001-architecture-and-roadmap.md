@@ -12,7 +12,8 @@
 1. One native desktop app on Windows, macOS and Linux.
 2. Platforms *(Decided: 0006, 0010)*: SQL Server and Azure SQL, PostgreSQL, MySQL, SQLite.
 3. Authentication *(Decided: 0006)*: SQL Server with Entra interactive, Azure CLI credential or
-   username/password; PostgreSQL and MySQL with username/password; host, port and TLS settings.
+   username/password; PostgreSQL and MySQL with Entra interactive, Azure CLI credential or
+   username/password (0014); host, port and TLS settings.
 4. Database explorer tree: connections grouped in folders, databases (with a "show N of M"
    filter), schemas, tables, views, routines, columns, keys and indexes.
 5. Query consoles: syntax highlighting, run the selection or the statement under the caret,
@@ -52,6 +53,7 @@ src/DataUi.App        Avalonia app: views, view models, styles
 src/DataUi.Core                 UI-free model and logic: profiles, platform abstractions,
                                 sessions and execution, schema service
 src/DataUi.Storage              local SQLite store (profiles, introspection cache, history), secret store
+src/DataUi.Identity             Entra token provider shared by the server platforms
 src/DataUi.Platforms.SqlServer  SqlClient + Entra token provider
 src/DataUi.Platforms.MySql      MySqlConnector
 src/DataUi.Platforms.PostgreSql Npgsql

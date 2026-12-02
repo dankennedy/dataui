@@ -12,7 +12,7 @@
 - The console copies newly published rows into the grid's collection on a 100 ms UI timer, raising
   one change notification per batch. Avalonia's DataGrid accepts these multi-row appends
   (`StreamingGridTests`).
-- Tab headers show live counts: `Result 1 (1,500…)` while fetching, `(200+)` when the limit cut it
+- Tab headers show live counts: `Result 1 (1,500…)` while fetching, `(500+)` when the limit cut it
   short, `(1,500)` when complete. Rows fetched before a cancel or error are kept.
 
 ## Consequences

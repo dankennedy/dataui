@@ -17,22 +17,24 @@ dates.
 
 ## Where things are
 
-- **Platforms:** SQL Server / Azure SQL (Entra interactive, Azure CLI credential,
-  username/password), PostgreSQL, MySQL (username/password), SQLite.
+- **Platforms:** SQL Server / Azure SQL, PostgreSQL and MySQL, each with Entra interactive, Azure
+  CLI credential or username/password; SQLite.
 - **App:**
   - Connections live in a local SQLite store, optionally in nested folders; passwords are in the
-    OS secure store.
+    OS secure store. The dialog shows the port, filled with the platform default.
   - The explorer loads lazily from a local introspection cache.
-  - Each console keeps its own session and has connection, database and row-limit pickers (200
+  - Each console keeps its own session and has connection, database and row-limit pickers (500
     by default, up to All).
   - Results stream into the grid as they arrive, at every size (decision 0011).
   - Alt+X runs the highlighted text (decision 0012).
   - Fira Code is bundled for code.
   - Every run is recorded in the query history.
-- **Verified:** 15 unit/SQLite/headless UI tests; 14 integration tests against SQL Server 2022,
-  PostgreSQL 17 and MySQL 8.4 containers.
-- **Not yet verified:** both Entra modes (need a real Azure SQL database, by hand); the desktop app
-  has not been launched interactively by an agent (only headless renders); Option+X on macOS.
+- **Verified:** 21 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
+  PostgreSQL 17 and MySQL 8.4 containers, including the Entra path for PostgreSQL and MySQL with a
+  fake token (token sent as the password, over TLS).
+- **Not yet verified:** real Entra sign-in on any platform (needs Azure databases, by hand); the
+  desktop app has not been launched interactively by an agent (only headless renders); Option+X on
+  macOS.
 - **Known limits until phase 2 splits statements:**
   - A multi-statement run is one batch.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
@@ -42,14 +44,15 @@ dates.
 
 ## Branches
 
-- `main`: baseline (phase 1 without PostgreSQL, streaming, Alt+X, Fira Code).
-- `feat/postgres-streaming-fira-code`: this session's work, pushed, awaiting the owner's merge
-  decision (Q-01 still open).
+- `main`: everything through PostgreSQL, streaming, Alt+X and Fira Code.
+- `feat/entra-oss-port-default`: Entra for PostgreSQL/MySQL, port default shown, 500-row default;
+  pushed, awaiting the owner's merge.
 
 ## Next
 
-1. Owner: Q-01 (doc-only commits straight to `main`?), merge the feature branch.
-2. Owner: try Entra interactive and Azure CLI against a real Azure SQL database.
+1. Owner: merge `feat/entra-oss-port-default`.
+2. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
+   and Azure Database for MySQL.
 3. Grid benchmark gate (plan 001 §5.5), then phase 2: statement splitter, run statement under caret,
    one command per statement.
 

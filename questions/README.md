@@ -9,7 +9,6 @@ date, and any resulting decision goes in `decisions/`.
 
 | # | Question | Blocks | Recommended default |
 |---|---|---|---|
-| Q-01 | May documentation-only commits go straight to `main`, with code via branch + PR? | now | Yes |
 | Q-03 | Open-source licence, if public (MIT, Apache-2.0, none)? | publishing | None while private |
 | Q-05 | CI: GitHub Actions building and testing on Windows, macOS and Linux on each PR? | phase 1 | Yes, all three OSes |
 | Q-06 | Product name: keep "DataUi" (namespace `DataUi.*`, executable `DataUi`)? | packaging | Keep for now; renaming early is cheap |
@@ -21,7 +20,6 @@ date, and any resulting decision goes in `decisions/`.
 | Q-10 | Just you, or will others (for example colleagues) use it? Affects installers, signing, docs and support effort. | phase 4 | Just you, built so others could use it |
 | Q-11 | Minimum OS versions: Windows 10+, macOS 13+, which Linux distributions/desktops (X11, Wayland)? | phase 4 | Win 10 22H2+, macOS 13+, Ubuntu 24.04 / Fedora current |
 | Q-13 | Any further platforms expected later (Oracle, ClickHouse, Cosmos DB SQL, DuckDB)? Influences how general the abstractions must be. | phase 1 | None planned; design for relational ADO.NET engines |
-| Q-16 | Entra modes for MySQL and PostgreSQL (Azure Database for MySQL / PostgreSQL), or username/password only? | phase 2 | Password only |
 | Q-14 | Is editing data in the grid ever wanted, or is the tool read/query-only? | phase 4 | Query-only; writes via SQL |
 
 ## Connections, auth and security
@@ -74,11 +72,13 @@ date, and any resulting decision goes in `decisions/`.
 | Q-21 | SQL Server: Entra interactive, Azure CLI credential, username/password. MySQL: username/password. SQLite | decision 0006 |
 | Q-25 | No import; connections are recreated by hand | decision 0009 |
 | Q-31 | Each console keeps its own session | decision 0008 |
-| Q-32 | 200 rows by default, selectable up to all rows | decision 0008 |
+| Q-32 | 500 rows by default (200 until 2026-12-02 evening), selectable up to all rows | decisions 0008, 0014 |
 | Q-33 | Introspection results are kept in a local SQLite database | decision 0007 |
 | Q-35 | Executed queries are kept in the local SQLite database | decision 0007 |
 | Q-02 | Private repository | decision 0013 |
 | Q-04 | Personal email in the repository's local git config | decision 0013 |
 | Q-15 | Add PostgreSQL now | decision 0010 |
 | Q-39 | Stream results as they arrive, at every size | decision 0011 |
+| Q-16 | Add Entra sign-in for PostgreSQL and MySQL | decision 0014 |
+| Q-01 | "Yes" to merging and to the branch policy question it was asked with: docs may go straight to `main`, code goes through a branch | AGENTS.md |
 | Q-41 (part) | Alt+X runs the highlighted text; Ctrl+Enter removed | decision 0012 |
