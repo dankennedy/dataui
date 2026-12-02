@@ -66,7 +66,7 @@ public sealed class MainWindowTests
         var result = document.OutputTabs[1].Should().BeOfType<ResultTabViewModel>().Subject;
         result.Header.Should().Be("Result 1 (500+)");
         document.SelectedOutputTab.Should().Be(result);
-        window.GetVisualDescendants().OfType<DataGrid>().Single().Columns.Should().HaveCount(4);
+        window.GetVisualDescendants().OfType<ResultGrid>().Single().ColumnCount.Should().Be(4);
         SaveFrame(window, "main-window-results.png");
 
         document.SelectedRowLimit = RowLimitOption.All[^1];

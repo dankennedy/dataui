@@ -14,7 +14,6 @@
   </Application.Resources>
   <Application.Styles>
     <FluentTheme DensityStyle="Compact" />
-    <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
     <StyleInclude Source="avares://DataUi/Styles/AppStyles.axaml" />
   </Application.Styles>

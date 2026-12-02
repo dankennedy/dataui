@@ -32,24 +32,25 @@ public sealed class MessagesTabViewModel : OutputTabViewModel
 }
 
 /// <summary>A result set shown while it streams: <see cref="Sync"/> exposes newly fetched rows to the grid.</summary>
-public sealed class ResultTabViewModel : OutputTabViewModel
+public sealed partial class ResultTabViewModel : OutputTabViewModel
 {
     public ResultTabViewModel(ResultSet result)
     {
         ArgumentNullException.ThrowIfNull(result);
         Result = result;
-        Rows = new ResultRowCollection(result);
         UpdateHeader();
     }
 
     public ResultSet Result { get; }
 
-    public ResultRowCollection Rows { get; }
+    /// <summary>Rows the grid shows; catches up with the result's published rows on each <see cref="Sync"/>.</summary>
+    [ObservableProperty]
+    public partial int RowCount { get; private set; }
 
     /// <summary>UI thread only.</summary>
     public void Sync()
     {
-        Rows.Refresh();
+        RowCount = Result.RowCount;
         UpdateHeader();
     }
 
@@ -58,6 +59,6 @@ public sealed class ResultTabViewModel : OutputTabViewModel
         var suffix = Result.IsComplete
             ? Result.HasMoreRows ? "+" : string.Empty
             : "…";
-        Header = string.Create(CultureInfo.CurrentCulture, $"Result {Result.Index + 1} ({Rows.Count:N0}{suffix})");
+        Header = string.Create(CultureInfo.CurrentCulture, $"Result {Result.Index + 1} ({RowCount:N0}{suffix})");
     }
 }

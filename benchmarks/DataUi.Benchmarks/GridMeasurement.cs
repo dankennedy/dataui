@@ -60,19 +60,25 @@ public static class GridMeasurement
         tab.Sync();
         Render(window);
 
-        var grid = view.FindControl<DataGrid>("Grid")!;
+        var grid = view.FindControl<ResultGrid>("Grid")!;
         var pageTimes = new List<double>();
         var layoutTimes = new List<double>();
+        var gen0 = GC.CollectionCount(0);
+        var gen1 = GC.CollectionCount(1);
+        var gen2 = GC.CollectionCount(2);
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
         for (var step = 1; step <= PageSteps; step++)
         {
-            var target = tab.Rows[Math.Min(step * PageRows, tab.Rows.Count - 1)];
-            var layout = Time(() => { grid.ScrollIntoView(target, null); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); });
+            var target = Math.Min(step * PageRows, tab.RowCount - 1);
+            var layout = Time(() => { grid.ScrollToRow(target); Dispatcher.UIThread.RunJobs(); window.UpdateLayout(); });
             var render = Time(() => Render(window));
             layoutTimes.Add(layout);
             pageTimes.Add(layout + render);
         }
 
-        var jumpToEnd = Time(() => { grid.ScrollIntoView(tab.Rows[tab.Rows.Count - 1], null); Render(window); });
+        var pagingCollections = string.Create(CultureInfo.InvariantCulture, $"gen0 {GC.CollectionCount(0) - gen0}, gen1 {GC.CollectionCount(1) - gen1}, gen2 {GC.CollectionCount(2) - gen2}");
+        var pagingAllocated = (GC.GetAllocatedBytesForCurrentThread() - allocated) / (double)PageSteps / 1024;
+        var jumpToEnd = Time(() => { grid.ScrollToRow(tab.RowCount - 1); Render(window); });
 
         Console.WriteLine("| Measure | Value |");
         Console.WriteLine("|---|---:|");
@@ -81,18 +87,25 @@ public static class GridMeasurement
         Line($"Stream: per batch, p95", $"{Percentile(streamTimes, 0.95):N1} ms");
         Line($"Page down {PageRows} rows + render, median", $"{Percentile(pageTimes, 0.5):N1} ms");
         Line("Page down, p95", $"{Percentile(pageTimes, 0.95):N1} ms");
-        Line("Page down, layout only (row/cell realisation), median", $"{Percentile(layoutTimes, 0.5):N1} ms");
+        Line("Page down, layout only, median", $"{Percentile(layoutTimes, 0.5):N1} ms");
         Line("Page down, layout only, p95", $"{Percentile(layoutTimes, 0.95):N1} ms");
         Line("Page down, max", $"{pageTimes.Max():N1} ms");
+        Line("Paging: garbage collections", pagingCollections);
+        Line("Paging: allocated per page", $"{pagingAllocated:N0} KB");
         Line("Jump to last row + render", $"{jumpToEnd:N1} ms");
         GC.KeepAlive(result);
         window.Close();
     }
 
+    // Ticks the renderer so the frame is drawn, without capturing it: a capture allocates a
+    // full-window bitmap on the large object heap every frame, which the real app never does and
+    // which would show up here as full garbage collections.
     private static void Render(Window window)
     {
         Dispatcher.UIThread.RunJobs();
-        using var frame = window.CaptureRenderedFrame();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        GC.KeepAlive(window);
     }
 
     private static double Time(Action action)
