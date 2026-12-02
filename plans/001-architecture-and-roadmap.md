@@ -10,9 +10,9 @@
 **Goals (from the owner's brief, 2026-12-02)**
 
 1. One native desktop app on Windows, macOS and Linux.
-2. Platforms *(Decided: 0006)*: SQL Server and Azure SQL, MySQL, SQLite. PostgreSQL deferred (Q-15).
+2. Platforms *(Decided: 0006, 0010)*: SQL Server and Azure SQL, PostgreSQL, MySQL, SQLite.
 3. Authentication *(Decided: 0006)*: SQL Server with Entra interactive, Azure CLI credential or
-   username/password; MySQL with username/password; host, port and TLS settings.
+   username/password; PostgreSQL and MySQL with username/password; host, port and TLS settings.
 4. Database explorer tree: connections grouped in folders, databases (with a "show N of M"
    filter), schemas, tables, views, routines, columns, keys and indexes.
 5. Query consoles: syntax highlighting, run the selection or the statement under the caret,
@@ -54,9 +54,10 @@ src/DataUi.Core                 UI-free model and logic: profiles, platform abst
 src/DataUi.Storage              local SQLite store (profiles, introspection cache, history), secret store
 src/DataUi.Platforms.SqlServer  SqlClient + Entra token provider
 src/DataUi.Platforms.MySql      MySqlConnector
+src/DataUi.Platforms.PostgreSql Npgsql
 src/DataUi.Platforms.Sqlite     Microsoft.Data.Sqlite
 tests/DataUi.Tests              unit, SQLite end-to-end and headless UI tests
-tests/DataUi.Platforms.Tests    SQL Server and MySQL in containers (Testcontainers)
+tests/DataUi.Platforms.Tests    SQL Server, PostgreSQL and MySQL in containers (Testcontainers)
 ```
 
 Still to come (added as each phase needs it, not up front):
@@ -237,7 +238,7 @@ in phase 4 (Avalonia supports it; SqlClient's trimming/AOT support is the likely
 |---|---|---|
 | **0. Shell** *(done 2026-12-02)* | Window, resizable panes, explorer tree, editor tabs, Messages/Results, demo results, headless UI tests | This scaffold |
 | **1. First real connections** *(built 2026-12-02; Entra modes not yet tried by hand; grid benchmark gate outstanding)* | SQL Server (Entra interactive, Azure CLI, password), MySQL and SQLite; connection folders; lazy explorer from a local introspection cache; per-console sessions; 200-row default limit; query history | Decisions 0006 to 0009 |
-| **2. Statements and streaming** | Run statement under caret, cancel-after-limit per statement, streamed "All rows" results, grid benchmark | Tokenizer, splitter, incremental result model |
+| **2. Statements** | Run statement under caret, one command per statement (cancel after the limit; PostgreSQL statements outside a transaction), grid benchmark | Tokenizer, splitter. Streaming landed early (decision 0011) |
 | **3. Completion** | Schema-aware completion, persisted schema cache | Completion engine stages 1-2, cache |
 | **4. Daily-driver polish** | Persisted session state, copy/export, value viewer, production safety, packaging and auto-update | Installers per OS, signing, Native AOT evaluation |
 | **5. Beyond** | Completion stage 3, transactions UI, SSH tunnels, anything else the owner asks for | |

@@ -33,11 +33,12 @@ total looks short, run the test executable directly to see the error:
 tests/DataUi.Tests/bin/Debug/net11.0/DataUi.Tests.exe
 ```
 
-## Integration tests (SQL Server, MySQL)
+## Integration tests (SQL Server, PostgreSQL, MySQL)
 
-`tests/DataUi.Platforms.Tests` starts `mcr.microsoft.com/mssql/server:2022-latest` and `mysql:8.4`
+`tests/DataUi.Platforms.Tests` starts `mcr.microsoft.com/mssql/server:2022-latest`, `postgres:17` and `mysql:8.4`
 with Testcontainers. Docker is found through `DOCKER_HOST`; on Windows with Docker inside WSL2 and no
-`DOCKER_HOST`, the fixture uses `tcp://$WSL2VM:2375`. Without Docker the tests are skipped.
+`DOCKER_HOST`, the fixture uses `tcp://$WSL2VM:2375`. Without Docker the tests are skipped; a
+failure seeding a running container fails them.
 
 ```sh
 dotnet test --project tests/DataUi.Platforms.Tests

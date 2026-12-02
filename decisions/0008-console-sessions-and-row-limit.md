@@ -10,6 +10,7 @@
   Consoles never share a session. Explorer introspection uses separate pooled connections.
 - **Row limit:** each result set fetches at most **200 rows by default**. A per-console selector
   offers larger limits and **All**. A result that hit the limit is marked as having more rows.
+  Rows stream into the grid as they arrive at every limit (decision 0011).
 
 ## Consequences
 

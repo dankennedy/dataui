@@ -16,3 +16,7 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0007 | [Local SQLite store](./0007-local-sqlite-store.md) | Accepted |
 | 0008 | [Console sessions and the row limit](./0008-console-sessions-and-row-limit.md) | Accepted |
 | 0009 | [Connection folders](./0009-connection-folders.md) | Accepted |
+| 0010 | [PostgreSQL platform](./0010-postgresql-platform.md) | Accepted |
+| 0011 | [Results stream as they arrive](./0011-streamed-results.md) | Accepted |
+| 0012 | [Alt+X runs the highlighted text; Fira Code for code](./0012-editor-shortcut-and-code-font.md) | Accepted |
+| 0013 | [Repository hosting](./0013-repository-hosting.md) | Accepted |

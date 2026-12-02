@@ -10,9 +10,7 @@ date, and any resulting decision goes in `decisions/`.
 | # | Question | Blocks | Recommended default |
 |---|---|---|---|
 | Q-01 | May documentation-only commits go straight to `main`, with code via branch + PR? | now | Yes |
-| Q-02 | GitHub repository visibility: private or public? | now (repo creation) | Private |
 | Q-03 | Open-source licence, if public (MIT, Apache-2.0, none)? | publishing | None while private |
-| Q-04 | Commit author identity for this personal repo: which name and email? (The machine's global git identity is the work one.) | first commit push | Personal identity set in the repo's local git config |
 | Q-05 | CI: GitHub Actions building and testing on Windows, macOS and Linux on each PR? | phase 1 | Yes, all three OSes |
 | Q-06 | Product name: keep "DataUi" (namespace `DataUi.*`, executable `DataUi`)? | packaging | Keep for now; renaming early is cheap |
 
@@ -23,8 +21,7 @@ date, and any resulting decision goes in `decisions/`.
 | Q-10 | Just you, or will others (for example colleagues) use it? Affects installers, signing, docs and support effort. | phase 4 | Just you, built so others could use it |
 | Q-11 | Minimum OS versions: Windows 10+, macOS 13+, which Linux distributions/desktops (X11, Wayland)? | phase 4 | Win 10 22H2+, macOS 13+, Ubuntu 24.04 / Fedora current |
 | Q-13 | Any further platforms expected later (Oracle, ClickHouse, Cosmos DB SQL, DuckDB)? Influences how general the abstractions must be. | phase 1 | None planned; design for relational ADO.NET engines |
-| Q-15 | PostgreSQL was in the original brief but not in the phase 1 list (2026-12-02). Still wanted later, or dropped? | phase 2 | Keep as a later platform |
-| Q-16 | Entra modes for MySQL (Azure Database for MySQL), or username/password only for good? | phase 2 | Password only |
+| Q-16 | Entra modes for MySQL and PostgreSQL (Azure Database for MySQL / PostgreSQL), or username/password only? | phase 2 | Password only |
 | Q-14 | Is editing data in the grid ever wanted, or is the tool read/query-only? | phase 4 | Query-only; writes via SQL |
 
 ## Connections, auth and security
@@ -41,7 +38,6 @@ date, and any resulting decision goes in `decisions/`.
 
 | # | Question | Blocks | Recommended default |
 |---|---|---|---|
-| Q-39 | Should "All rows" stream rows into the grid as they arrive (needs incremental grid work), or is showing them when the fetch finishes acceptable? | phase 2 | Stream; today they appear at the end |
 | Q-30 | Run with no selection: statement under the caret (DataGrip) or whole console? | phase 2 | Statement under caret; Shift+Ctrl+Enter runs all |
 | Q-34 | Transaction modes: auto-commit only at first, or manual commit/rollback early? | phase 2 | Auto-commit first, manual in phase 4 |
 | Q-36 | Execution plans (SQL Server showplan, Postgres `EXPLAIN`)? | phase 5 | Text output only, no graphical plan |
@@ -81,3 +77,8 @@ date, and any resulting decision goes in `decisions/`.
 | Q-32 | 200 rows by default, selectable up to all rows | decision 0008 |
 | Q-33 | Introspection results are kept in a local SQLite database | decision 0007 |
 | Q-35 | Executed queries are kept in the local SQLite database | decision 0007 |
+| Q-02 | Private repository | decision 0013 |
+| Q-04 | Personal email in the repository's local git config | decision 0013 |
+| Q-15 | Add PostgreSQL now | decision 0010 |
+| Q-39 | Stream results as they arrive, at every size | decision 0011 |
+| Q-41 (part) | Alt+X runs the highlighted text; Ctrl+Enter removed | decision 0012 |

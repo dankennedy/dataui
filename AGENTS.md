@@ -37,9 +37,9 @@ Run `/catch-up` (Claude Code; defined in `.claude/commands/catch-up.md`), or rea
 | `src/DataUi.App` | Avalonia desktop app: views, view models, dialogs, composition root (`AppServices`). Assembly name `DataUi`. |
 | `src/DataUi.Core` | UI-free core: connection profiles, platform abstractions (`IDatabasePlatform`, `DatabasePlatformBase`), console sessions and execution, schema service. |
 | `src/DataUi.Storage` | Local SQLite store (profiles, introspection cache, query history) and the OS secret store. |
-| `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), MySql, Sqlite. |
+| `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), PostgreSql, MySql, Sqlite. |
 | `tests/DataUi.Tests` | Unit, SQLite end-to-end and Avalonia headless UI tests. |
-| `tests/DataUi.Platforms.Tests` | SQL Server and MySQL integration tests in Docker containers; skipped when Docker is unreachable. |
+| `tests/DataUi.Platforms.Tests` | SQL Server, PostgreSQL and MySQL integration tests in Docker containers; skipped when Docker is unreachable. |
 | `plans/` | Proposed designs and sequencing, one numbered file per topic. |
 | `designs/` | UI and interaction designs: layouts, behaviours, mockups. |
 | `decisions/` | Architecture decision records, one numbered file per decision. Accepted ones are binding. |
@@ -94,6 +94,8 @@ More in [docs/development.md](./docs/development.md).
 
 ## Git workflow
 
+- Remote: private `dankennedy/dataui` (decision 0013). Commit with the personal identity in the
+  repository's local git config; check `git config user.email` first.
 - Default branch `main`. Work on `<type>/<short-description>` branches and merge via PR once a
   remote exists; Conventional Commits (`feat(app): ...`, `docs(plans): ...`).
 - Documentation-only commits (`plans/`, `designs/`, `decisions/`, `questions/`, `memory/`,

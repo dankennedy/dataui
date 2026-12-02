@@ -6,6 +6,25 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-02 (evening): Repo published; PostgreSQL, streaming, Alt+X, Fira Code
+
+- **Repo:** private `dankennedy/dataui` created; baseline committed to `main` with the personal
+  identity in local git config (decision 0013). This work is on `feat/postgres-streaming-fira-code`.
+- **PostgreSQL (decision 0010):** `DataUi.Platforms.PostgreSql` on Npgsql 11, password auth,
+  schemas, notices. Changing database reopens the session with a warning, because Npgsql would
+  reopen it silently. A multi-statement run executes as one implicit transaction on PostgreSQL, so
+  `CREATE DATABASE` must run alone until phase 2.
+- **Streaming (decision 0011):** result tabs appear as soon as the columns are known. Rows are
+  published in batches of 500, or every 50 ms. The UI appends them on a 100 ms timer, one
+  notification per batch. The DataGrid handles multi-row Add.
+- **Alt+X / Fira Code (decision 0012):** Ctrl+Enter removed; Fira Code 6.2 bundled with its OFL.
+- **Fixed:** decision 0006 had never been written (its file was missing from the baseline commit,
+  though the index linked it); container fixtures turned seed failures into skips, so they now fail.
+- **Learned:** PostgreSQL holds small rows in an 8 KB send buffer, so narrow results arrive in
+  bursts.
+- **Tests:** 15 + 14, all green.
+- **Next:** owner merges the branch (and answers Q-01); Entra check by hand; grid benchmark; phase 2.
+
 ## 2026-12-02 (later): Phase 1, first real connections
 
 - **Owner scope (decisions 0006 to 0009):** SQL Server with Entra interactive, Azure CLI credential

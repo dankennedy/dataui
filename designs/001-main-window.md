@@ -33,7 +33,8 @@
   editor and output are separated by a row splitter (3:2).
 - Console tabs: `+` adds a console; `×` closes one; closing the last opens a fresh one.
 - Each console owns its own messages and result; the output panel shows the selected console's.
-- Run: toolbar ▶ or Ctrl+Enter (Cmd+Enter on macOS) runs the selection, else the whole console.
+- Run: toolbar ▶ or Alt+X (Option+X on macOS) runs the highlighted text, else the whole console
+  (Ctrl+Enter until 2026-12-02; decision 0012).
 - On success the output switches to Results; Messages logs each run with a timestamp and timing.
 - Results: row numbers in the row header, monospace cells, `<null>` for nulls, resizable and
   reorderable columns, extended selection.
@@ -51,8 +52,11 @@
   tenant ID, encryption options, SQLite file with Browse; Test connection; Save.
 - Console toolbar: run, cancel, connection picker, database picker, row limit (200 by default,
   up to All rows). The tab header shows the connection.
-- Output: Messages plus one tab per result set, `Result N (rows)`, with `+` when the limit cut it
-  short. Errors in red, warnings in amber.
+- Output: Messages plus one tab per result set. Results stream in: the first result tab is selected
+  as soon as its columns are known and rows appear while the query runs. Headers read
+  `Result 1 (1,500…)` while fetching, `(200+)` when the limit cut it short. Errors in red, warnings
+  in amber.
+- Code font: bundled Fira Code in the editor, result cells and messages.
 
 ## Proposed next
 
