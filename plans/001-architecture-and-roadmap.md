@@ -36,7 +36,7 @@
 | UI | Avalonia 12.2 (MIT), Fluent theme, compact density | Skia-rendered, identical on all three OSes. |
 | MVVM | CommunityToolkit.Mvvm 8.4 | Source-generated properties and commands; no reflection, AOT-friendly. |
 | Editor | AvaloniaEdit 12 + AvaloniaEdit.TextMate | TextMate SQL grammar now; dialect-aware highlighting later (§5.4). |
-| Results grid | Avalonia.Controls.DataGrid 12.1 (MIT) for phase 0-1 | Replacement decision gated on benchmarks (§5.5). TreeDataGrid is excluded: it now needs a paid Avalonia Accelerate licence. |
+| Results grid | Custom drawn `ResultGrid` (decision 0016) | Replaced Avalonia.Controls.DataGrid after the benchmark gate (decision 0004). TreeDataGrid is excluded: it needs a paid Avalonia Accelerate licence. |
 | SQL Server | Microsoft.Data.SqlClient 8 | Native Entra auth modes. |
 | PostgreSQL | Npgsql 11 | Entra via periodic password provider + Azure.Identity. |
 | MySQL | MySqlConnector 3 | Entra token as password over TLS. |
@@ -232,8 +232,9 @@ The biggest performance risk. Plan:
 | Splitter on a 10k-line script | < 20 ms | BenchmarkDotNet |
 
 **Measured 2026-12-02** (`benchmarks/DataUi.Benchmarks`, decisions 0004 and 0015): 100k x 20 mixed
-columns retain 42 MB (was 91 MB) and ingest in 95 ms (was 133 ms); grid paging median 15 ms but
-p95 38 ms, missing the 33 ms ceiling because of DataGrid row/cell realisation. Startup and
+columns retain 42 MB (was 91 MB) and ingest in 95 ms (was 133 ms). The DataGrid missed the
+paging budget (p95 38 ms); the custom grid (decision 0016) pages at a 5.4 ms median and 12.6 ms
+p95. Startup and
 time-to-first-row on real servers are not measured yet.
 
 AOT assessment (2026-12-02): a trimmed publish shows about 85 trim warnings from
