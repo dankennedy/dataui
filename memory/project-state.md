@@ -29,12 +29,17 @@ dates.
   - Alt+X runs the highlighted text (decision 0012).
   - Fira Code is bundled for code.
   - Every run is recorded in the query history.
-- **Verified:** 21 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
+  - Results are stored by column, unboxed (decision 0015): 444 bytes per row for 100k x 20 mixed
+    columns, down from 952.
+- **Verified:** 27 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers, including the Entra path for PostgreSQL and MySQL with a
   fake token (token sent as the password, over TLS).
+- **Measured:** `benchmarks/DataUi.Benchmarks` (docs/development.md). The grid benchmark gate
+  **failed**: paging p95 is 38 ms against a 33 ms ceiling, mostly DataGrid row and cell layout
+  (decision 0004).
 - **Not yet verified:** real Entra sign-in on any platform (needs Azure databases, by hand); the
   desktop app has not been launched interactively by an agent (only headless renders); Option+X on
-  macOS.
+  macOS; startup time.
 - **Known limits until phase 2 splits statements:**
   - A multi-statement run is one batch.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
@@ -44,14 +49,17 @@ dates.
 
 ## Branches
 
-- `main` holds everything to date; no open feature branches (2026-12-02).
+- `main`: everything through Entra for PostgreSQL/MySQL.
+- `perf/columnar-results`: columnar storage, benchmark harness, grid gate result; pushed, awaiting
+  the owner's merge.
 
 ## Next
 
-1. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
+1. Owner: merge `perf/columnar-results`; decide on the custom drawn grid (decision 0004 fallback).
+2. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
    and Azure Database for MySQL.
-2. Grid benchmark gate (plan 001 §5.5), then phase 2: statement splitter, run statement under caret,
-   one command per statement.
+3. Custom grid if approved, then phase 2: statement splitter, run statement under caret, one command
+   per statement.
 
 ## Environment notes
 

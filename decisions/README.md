@@ -21,3 +21,4 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0012 | [Alt+X runs the highlighted text; Fira Code for code](./0012-editor-shortcut-and-code-font.md) | Accepted |
 | 0013 | [Repository hosting](./0013-repository-hosting.md) | Accepted |
 | 0014 | [Entra for PostgreSQL and MySQL; port shown; 500-row default](./0014-entra-for-postgresql-and-mysql.md) | Accepted |
+| 0015 | [Columnar result storage](./0015-columnar-result-storage.md) | Accepted |

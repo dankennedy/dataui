@@ -6,6 +6,26 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-02 (night): Measured, then columnar results; grid gate failed
+
+- **AOT:** not pursued. A trimmed publish shows about 85 trim warnings from Microsoft.Data.SqlClient
+  (and System.Configuration), none from Npgsql, MySqlConnector, Sqlite or Azure.Identity. Native
+  AOT also needs the VS C++ tools, which are not on this machine. Recorded in plan 001 §6.
+- **Harness:** `benchmarks/DataUi.Benchmarks` has ingestion benchmarks (row arrays as the
+  baseline), plus `memory` and `grid` modes. BenchmarkDotNet is on 0.16.0-preview.2 because 0.15.8
+  does not start on .NET 11 (decision 0002).
+- **Columnar storage (decision 0015):** retained memory 952 to 444 bytes per row; ingestion 29%
+  faster with 38% fewer allocations. The grid reads through cached `ResultRow` handles and a
+  `ResultCell` TextBlock, so `ReflectionBinding` is gone.
+- **Bug caught by a new test:** Microsoft.Data.Sqlite's typed getter reads the text 'two' in an
+  INTEGER column as 0. SQLite now checks each value's type (`ValueTypesVaryByRow`) and mismatching
+  columns fall back to boxed storage.
+- **Grid gate (decision 0004):** paging median 15 ms, p95 38 ms (budget 33 ms). About 75% is
+  DataGrid layout, so the custom drawn grid is justified; that needs the owner's decision.
+- **Environment:** the owner had DataUi.exe running from the Debug build, which locks
+  `src/DataUi.App/bin/Debug`; tests ran with `--artifacts-path tmp/...` instead.
+- **Tests:** 27 + 16 green.
+
 ## 2026-12-02 (late evening): Entra for PostgreSQL/MySQL, port default, 500 rows
 
 - **Merged** `feat/postgres-streaming-fira-code` into `main` (fast-forward) on the owner's "yes";

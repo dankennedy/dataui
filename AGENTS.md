@@ -40,6 +40,7 @@ Run `/catch-up` (Claude Code; defined in `.claude/commands/catch-up.md`), or rea
 | `src/DataUi.Identity` | Microsoft Entra token provider (Azure.Identity) behind `IAccessTokenSource`, shared by all server platforms. |
 | `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), PostgreSql, MySql, Sqlite. |
 | `tests/DataUi.Tests` | Unit, SQLite end-to-end and Avalonia headless UI tests. |
+| `benchmarks/DataUi.Benchmarks` | BenchmarkDotNet ingestion benchmarks plus `memory` and `grid` measurement modes; see docs/development.md. |
 | `tests/DataUi.Platforms.Tests` | SQL Server, PostgreSQL and MySQL integration tests in Docker containers; skipped when Docker is unreachable. |
 | `plans/` | Proposed designs and sequencing, one numbered file per topic. |
 | `designs/` | UI and interaction designs: layouts, behaviours, mockups. |

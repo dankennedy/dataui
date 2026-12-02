@@ -47,6 +47,24 @@ dotnet test --project tests/DataUi.Platforms.Tests
 Entra sign-in (interactive and Azure CLI) cannot run unattended; check it by hand against a real
 Azure SQL database on each OS.
 
+## Benchmarks and measurements
+
+Always Release. Results go to `tmp/` (gitignored); record conclusions in a decision.
+
+```sh
+dotnet build benchmarks/DataUi.Benchmarks -c Release
+# Ingestion time and allocations, row arrays (baseline) vs columnar
+dotnet run -c Release --no-build --project benchmarks/DataUi.Benchmarks -- --filter "*Ingestion*" --artifacts tmp/<date>/bdn > tmp/<date>/bdn.log 2>&1
+# Retained memory per result (rows optional, default 100000)
+dotnet run -c Release --no-build --project benchmarks/DataUi.Benchmarks -- memory 100000
+# Results grid: first frame, streaming, paging (headless Skia on the CPU)
+dotnet run -c Release --no-build --project benchmarks/DataUi.Benchmarks -- grid 100000
+```
+
+BenchmarkDotNet is on a preview because the stable release does not start on .NET 11
+(decision 0002). If the app is running from the Debug build, its files are locked; build tests
+elsewhere with `dotnet test --solution DataUi.slnx --artifacts-path tmp/<date>/artifacts`.
+
 ## Local data
 
 The app keeps `dataui.db` (connections, introspection cache, query history) and, on Windows, the

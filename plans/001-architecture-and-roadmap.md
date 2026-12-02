@@ -231,6 +231,16 @@ The biggest performance risk. Plan:
 | Keystroke to completion popup (schema of 5k tables) | < 50 ms | BenchmarkDotNet on the engine |
 | Splitter on a 10k-line script | < 20 ms | BenchmarkDotNet |
 
+**Measured 2026-12-02** (`benchmarks/DataUi.Benchmarks`, decisions 0004 and 0015): 100k x 20 mixed
+columns retain 42 MB (was 91 MB) and ingest in 95 ms (was 133 ms); grid paging median 15 ms but
+p95 38 ms, missing the 33 ms ceiling because of DataGrid row/cell realisation. Startup and
+time-to-first-row on real servers are not measured yet.
+
+AOT assessment (2026-12-02): a trimmed publish shows about 85 trim warnings from
+Microsoft.Data.SqlClient and its configuration dependency, a few from Avalonia, none from Npgsql,
+MySqlConnector, Microsoft.Data.Sqlite or Azure.Identity; ours are gone since decision 0015.
+Native AOT also needs a native toolchain per OS. Not pursued until SqlClient supports it.
+
 Publishing: self-contained per runtime identifier with ReadyToRun first; Native AOT evaluated
 in phase 4 (Avalonia supports it; SqlClient's trimming/AOT support is the likely blocker; Q-51).
 

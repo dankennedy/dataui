@@ -20,6 +20,7 @@ The owner asked for C# on .NET 11 with the latest versions of all libraries.
 | Package | Held at | Latest | Why | Unblocked when |
 |---|---|---|---|---|
 | xunit.v3 | 3.2.2 | 4.0.3 | Avalonia.Headless.XUnit 12.2.1 is compiled against xunit v3 3.x; on 4.x test discovery throws `MissingMethodException` | An Avalonia.Headless.XUnit release built against xunit v3 4.x |
+| BenchmarkDotNet | 0.16.0-preview.2 (ahead of stable) | 0.15.8 | 0.15.8 fails at startup on .NET 11 ("GetRuntimeVersion not implemented for NotRecognized") | A stable release that recognises .NET 11 |
 
 ## Consequences
 
