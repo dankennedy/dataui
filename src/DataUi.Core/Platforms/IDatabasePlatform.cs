@@ -46,6 +46,12 @@ public interface IDatabasePlatform
     /// </summary>
     bool SupportsChangeDatabase { get; }
 
+    /// <summary>
+    /// True when a column's values may differ in type from row to row (SQLite), so results must check
+    /// each value's type rather than trust the column's declared type.
+    /// </summary>
+    bool ValueTypesVaryByRow { get; }
+
     /// <summary>True when <see cref="PrepareCommand"/> already reports rows affected per statement.</summary>
     bool ReportsRowsAffectedPerStatement { get; }
 

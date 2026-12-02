@@ -31,28 +31,25 @@ public sealed class MessagesTabViewModel : OutputTabViewModel
     }
 }
 
-/// <summary>A result set shown while it streams: <see cref="Sync"/> pulls newly fetched rows into the grid.</summary>
+/// <summary>A result set shown while it streams: <see cref="Sync"/> exposes newly fetched rows to the grid.</summary>
 public sealed class ResultTabViewModel : OutputTabViewModel
 {
-    private readonly List<object?[]> pending = [];
-
     public ResultTabViewModel(ResultSet result)
     {
         ArgumentNullException.ThrowIfNull(result);
         Result = result;
+        Rows = new ResultRowCollection(result);
         UpdateHeader();
     }
 
     public ResultSet Result { get; }
 
-    public StreamingRowCollection Rows { get; } = new();
+    public ResultRowCollection Rows { get; }
 
-    /// <summary>Moves rows fetched since the last call into <see cref="Rows"/>. UI thread only.</summary>
+    /// <summary>UI thread only.</summary>
     public void Sync()
     {
-        Result.CopyRowsFrom(Rows.Count, pending);
-        Rows.AddRange(pending);
-        pending.Clear();
+        Rows.Refresh();
         UpdateHeader();
     }
 

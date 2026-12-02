@@ -59,7 +59,7 @@ public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFix
         result.Status.Should().Be(ExecutionStatus.Succeeded);
         result.ResultSets.Select(set => set.RowCount).Should().Equal(1, ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[1].HasMoreRows.Should().BeTrue();
-        result.ResultSets[0].Rows[0].Should().Equal(7);
+        result.ResultSets[0].GetRow(0).Should().Equal(7);
         messages.Should().Contain(message => message.Text == "hello");
         messages.Should().Contain(message => message.Text == "1 rows affected.");
     }
@@ -75,8 +75,8 @@ public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFix
         var afterChange = await session.ExecuteAsync("SELECT DB_NAME(), OBJECT_ID('tempdb..#kept')", ExecutionOptions.Default, _ => { }, CancellationToken.None);
         var afterUse = await session.ExecuteAsync("USE master;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
-        afterChange.ResultSets[0].Rows[0][0].Should().Be("sales");
-        afterChange.ResultSets[0].Rows[0][1].Should().NotBeNull("the temp table survives because the session was not reopened");
+        afterChange.ResultSets[0].GetRow(0)[0].Should().Be("sales");
+        afterChange.ResultSets[0].GetRow(0)[1].Should().NotBeNull("the temp table survives because the session was not reopened");
         afterUse.DatabaseAfter.Should().Be("master");
     }
 

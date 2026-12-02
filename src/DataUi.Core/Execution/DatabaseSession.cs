@@ -195,7 +195,7 @@ public sealed class DatabaseSession : IAsyncDisposable
                     continue;
                 }
 
-                var resultSet = CreateResultSet(reader, resultSets.Count);
+                var resultSet = CreateResultSet(reader, resultSets.Count, platform.ValueTypesVaryByRow);
                 resultSets.Add(resultSet);
                 onResultSet?.Invoke(resultSet);
                 await ReadRowsAsync(reader, resultSet, options.RowLimit, cancellationToken).ConfigureAwait(false);
@@ -219,7 +219,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         return rowsFetched;
     }
 
-    private static ResultSet CreateResultSet(DbDataReader reader, int index)
+    private static ResultSet CreateResultSet(DbDataReader reader, int index, bool verifyValueTypes)
     {
         var columns = new ResultColumn[reader.FieldCount];
         for (var ordinal = 0; ordinal < columns.Length; ordinal++)
@@ -228,33 +228,28 @@ public sealed class DatabaseSession : IAsyncDisposable
                 ordinal, reader.GetName(ordinal), reader.GetDataTypeName(ordinal), reader.GetFieldType(ordinal));
         }
 
-        return new ResultSet(index, columns);
+        return new ResultSet(index, columns, verifyValueTypes);
     }
 
     private static async Task ReadRowsAsync(DbDataReader reader, ResultSet resultSet, int? rowLimit, CancellationToken cancellationToken)
     {
-        var columns = resultSet.Columns;
         var limit = rowLimit ?? int.MaxValue;
-        var fetched = 0;
-        var batch = new List<object?[]>(PublishBatchSize);
         var sinceFlush = Stopwatch.StartNew();
         try
         {
             while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (fetched >= limit)
+                if (resultSet.WrittenCount >= limit)
                 {
                     // Remaining rows are discarded by NextResult so later statements in the batch still run.
                     resultSet.MarkHasMoreRows();
                     break;
                 }
 
-                batch.Add(ReadRow(reader, columns));
-                fetched++;
-                if (batch.Count >= PublishBatchSize || sinceFlush.Elapsed >= PublishInterval)
+                resultSet.AppendRow(reader);
+                if (resultSet.WrittenCount - resultSet.RowCount >= PublishBatchSize || sinceFlush.Elapsed >= PublishInterval)
                 {
-                    resultSet.AddRows(batch);
-                    batch.Clear();
+                    resultSet.Publish();
                     sinceFlush.Restart();
                 }
             }
@@ -262,42 +257,8 @@ public sealed class DatabaseSession : IAsyncDisposable
         finally
         {
             // Rows read before a cancel or error are kept and shown.
-            resultSet.AddRows(batch);
+            resultSet.Publish();
         }
-    }
-
-    private static object?[] ReadRow(DbDataReader reader, IReadOnlyList<ResultColumn> columns)
-    {
-        var values = new object?[columns.Count];
-        try
-        {
-            reader.GetValues(values!);
-        }
-        catch (Exception exception) when (exception is InvalidCastException or NotSupportedException or FileNotFoundException or InvalidOperationException)
-        {
-            // Some provider types (e.g. SQL Server spatial UDTs) need assemblies we do not ship.
-            for (var ordinal = 0; ordinal < values.Length; ordinal++)
-            {
-                try
-                {
-                    values[ordinal] = reader.GetValue(ordinal);
-                }
-                catch (Exception columnException) when (columnException is InvalidCastException or NotSupportedException or FileNotFoundException or InvalidOperationException)
-                {
-                    values[ordinal] = $"<unreadable {columns[ordinal].DataTypeName}>";
-                }
-            }
-        }
-
-        for (var ordinal = 0; ordinal < values.Length; ordinal++)
-        {
-            if (values[ordinal] is DBNull)
-            {
-                values[ordinal] = null;
-            }
-        }
-
-        return values;
     }
 
     private async Task RecordHistoryAsync(string sql, DateTimeOffset startedAt, ExecutionResult result)

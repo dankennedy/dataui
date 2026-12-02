@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/DataUi.Benchmarks/DataUi.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/DataUi.App/DataUi.App.csproj" />
     <Project Path="src/DataUi.Core/DataUi.Core.csproj" />

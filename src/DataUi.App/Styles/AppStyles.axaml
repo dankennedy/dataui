@@ -37,6 +37,10 @@
     <Setter Property="Padding" Value="10,2" />
   </Style>
 
+  <Style Selector="DataGridCell TextBlock.null">
+    <Setter Property="Opacity" Value="0.5" />
+  </Style>
+
   <Style Selector="DataGridCell">
     <Setter Property="FontFamily" Value="{StaticResource CodeFontFamily}" />
     <Setter Property="FontSize" Value="12" />

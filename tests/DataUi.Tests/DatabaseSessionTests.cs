@@ -54,7 +54,7 @@ public sealed class DatabaseSessionTests
             "SELECT * FROM orders; SELECT name, email FROM customer ORDER BY customer_id;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
         result.ResultSets.Should().HaveCount(2);
-        result.ResultSets[1].Rows[1].Should().Equal(new object?[] { "Grace", null });
+        result.ResultSets[1].GetRow(1).Should().Equal(new object?[] { "Grace", null });
     }
 
     [Fact]
@@ -67,7 +67,8 @@ public sealed class DatabaseSessionTests
         var result = await session.ExecuteAsync("SELECT value FROM scratch", ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded);
-        result.ResultSets.Single().Rows.Single().Should().Equal(42L);
+        result.ResultSets.Single().RowCount.Should().Be(1);
+        result.ResultSets.Single().GetRow(0).Should().Equal(42L);
     }
 
     [Fact]

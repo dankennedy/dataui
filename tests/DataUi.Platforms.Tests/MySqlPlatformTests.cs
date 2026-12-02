@@ -45,7 +45,7 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
         result.Status.Should().Be(ExecutionStatus.Succeeded);
         result.ResultSets.Select(set => set.RowCount).Should().Equal(ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[0].HasMoreRows.Should().BeTrue();
-        result.ResultSets[1].Rows[0][0].Should().Be(5L);
+        result.ResultSets[1].GetRow(0)[0].Should().Be(5L);
     }
 
     [Fact]
@@ -58,8 +58,8 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
         await session.ChangeDatabaseAsync("mysql", _ => { }, CancellationToken.None);
         var result = await session.ExecuteAsync("SELECT DATABASE(), @kept;", ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
-        result.ResultSets[0].Rows[0][0].Should().Be("mysql");
-        result.ResultSets[0].Rows[0][1].Should().Be(1L);
+        result.ResultSets[0].GetRow(0)[0].Should().Be("mysql");
+        result.ResultSets[0].GetRow(0)[1].Should().Be(1L);
     }
 
     // CURRENT_USER() is user@host; the session cipher is empty when the connection is not encrypted.
@@ -74,8 +74,8 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
         var result = await session.ExecuteAsync(SslCheckSql, ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
-        result.ResultSets[0].Rows[0][0].Should().Be("entra_user");
-        result.ResultSets[0].Rows[0][1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
+        result.ResultSets[0].GetRow(0)[0].Should().Be("entra_user");
+        result.ResultSets[0].GetRow(0)[1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
         fixture.Tokens.RequestedScopes.Should().Contain(Core.Connections.EntraScopes.OpenSourceDatabases);
     }
 

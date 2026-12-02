@@ -15,6 +15,9 @@ public sealed class SqlitePlatform : DatabasePlatformBase
 
     public override bool IsFileBased => true;
 
+    // SQLite stores any value in any column; the declared type is only an affinity.
+    public override bool ValueTypesVaryByRow => true;
+
     protected override string DatabasesSql => "SELECT name FROM pragma_database_list ORDER BY seq";
 
     protected override string ObjectsSql =>

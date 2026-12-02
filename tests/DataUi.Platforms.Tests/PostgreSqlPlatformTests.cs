@@ -48,7 +48,7 @@ public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassF
         result.Status.Should().Be(ExecutionStatus.Succeeded);
         result.ResultSets.Select(set => set.RowCount).Should().Equal(1, 1, ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[2].HasMoreRows.Should().BeTrue();
-        result.ResultSets[1].Rows[0].Should().Equal(7);
+        result.ResultSets[1].GetRow(0).Should().Equal(7);
         messages.Should().Contain(message => message.Text == "NOTICE: hello");
     }
 
@@ -63,7 +63,7 @@ public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassF
         await session.ChangeDatabaseAsync("archive", messages.Add, CancellationToken.None);
         var result = await session.ExecuteAsync("SELECT current_database()", ExecutionOptions.Default, messages.Add, CancellationToken.None);
 
-        result.ResultSets[0].Rows[0][0].Should().Be("archive");
+        result.ResultSets[0].GetRow(0)[0].Should().Be("archive");
         messages.Should().Contain(message => message.Severity == MessageSeverity.Warning && message.Text.Contains("Session state was reset", StringComparison.Ordinal));
     }
 
@@ -105,8 +105,8 @@ public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassF
         var result = await session.ExecuteAsync(SslCheckSql, ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
-        result.ResultSets[0].Rows[0][0].Should().Be("entra_user");
-        result.ResultSets[0].Rows[0][1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
+        result.ResultSets[0].GetRow(0)[0].Should().Be("entra_user");
+        result.ResultSets[0].GetRow(0)[1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
         fixture.Tokens.RequestedScopes.Should().Contain(Core.Connections.EntraScopes.OpenSourceDatabases);
     }
 
