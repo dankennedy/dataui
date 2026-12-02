@@ -21,8 +21,16 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
 
     public override bool HasSchemas => true;
 
+    // On Azure SQL Database (engine edition 5) a connection is scoped to one database, so
+    // HAS_DBACCESS run from master does not report access to the user databases; list them all
+    // there and let opening one decide access. Elsewhere, hide databases the login cannot open.
     protected override string DatabasesSql =>
-        "SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name";
+        """
+        SELECT name FROM sys.databases
+        WHERE state = 0
+          AND (CAST(SERVERPROPERTY('EngineEdition') AS int) = 5 OR HAS_DBACCESS(name) = 1)
+        ORDER BY name
+        """;
 
     protected override string ObjectsSql =>
         """
