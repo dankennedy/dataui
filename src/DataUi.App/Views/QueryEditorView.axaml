@@ -9,7 +9,7 @@
     <Border DockPanel.Dock="Top" Padding="4,2"
             BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
       <StackPanel Orientation="Horizontal" Spacing="4">
-        <Button x:Name="RunButton" Classes="toolbar" ToolTip.Tip="Execute selection or console (Ctrl+Enter)">
+        <Button x:Name="RunButton" Classes="toolbar" ToolTip.Tip="Execute the highlighted text, or the whole console (Alt+X)">
           <PathIcon Classes="glyph" Foreground="#2E9E4F" Data="{StaticResource IconRun}" />
         </Button>
         <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">

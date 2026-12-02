@@ -22,6 +22,8 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     public virtual bool ReportsRowsAffectedPerStatement => false;
 
+    public virtual bool SupportsChangeDatabase => true;
+
     /// <summary>
     /// Lists objects in the current database. Columns, in order: schema (nullable), name, and a
     /// kind code: <c>T</c> table, <c>V</c> view, <c>P</c> procedure, <c>F</c> function.

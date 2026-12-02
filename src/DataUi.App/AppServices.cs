@@ -2,6 +2,7 @@ using DataUi.Core.Connections;
 using DataUi.Core.Schema;
 using DataUi.Core.Storage;
 using DataUi.Platforms.MySql;
+using DataUi.Platforms.PostgreSql;
 using DataUi.Platforms.SqlServer;
 using DataUi.Platforms.Sqlite;
 using DataUi.Storage;
@@ -18,6 +19,7 @@ public sealed class AppServices
         Platforms = new PlatformRegistry(
         [
             new SqlServerPlatform(new EntraTokenProvider(secrets)),
+            new PostgreSqlPlatform(),
             new MySqlPlatform(),
             new SqlitePlatform(),
         ]);

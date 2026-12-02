@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
+using DataUi.Core.Results;
 
 namespace DataUi.App.ViewModels;
 
@@ -26,6 +27,8 @@ public sealed record RowLimitOption(string Label, int? Limit)
 /// </summary>
 public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDisposable
 {
+    private static readonly TimeSpan StreamInterval = TimeSpan.FromMilliseconds(100);
+
     private readonly AppServices services;
     private DatabaseSession? session;
     private CancellationTokenSource? executionCancellation;
@@ -97,6 +100,12 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         using var cancellation = new CancellationTokenSource();
         executionCancellation = cancellation;
         IsExecuting = true;
+        RemoveResultTabs();
+        SelectedOutputTab = Messages;
+
+        // Rows stream into the visible grid on a UI timer while the reader thread keeps fetching.
+        var streamTimer = new DispatcherTimer(StreamInterval, DispatcherPriority.Background, (_, _) => SyncResultTabs());
+        streamTimer.Start();
         try
         {
             session ??= new DatabaseSession(SelectedConnection, SelectedDatabase, services.Connections, services.Store);
@@ -105,16 +114,29 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             var currentSession = session;
             var options = new ExecutionOptions(SelectedRowLimit.Limit);
             var result = await Task.Run(
-                () => currentSession.ExecuteAsync(sql, options, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), cancellation.Token),
+                () => currentSession.ExecuteAsync(
+                    sql,
+                    options,
+                    message => Dispatcher.UIThread.Post(() => Messages.Add(message)),
+                    cancellation.Token,
+                    resultSet => Dispatcher.UIThread.Post(() => AddResultTab(resultSet))),
                 CancellationToken.None);
 
-            // Let queued messages land before the summary.
+            // Let queued messages and result tabs land before the summary.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            ShowResults(result);
+            streamTimer.Stop();
+            SyncResultTabs();
+            Messages.Add(ExecutionMessage.Info($"{result.Status} in {result.Duration.TotalMilliseconds:N0} ms."));
+            if (result.Status != ExecutionStatus.Succeeded || result.ResultSets.Count == 0)
+            {
+                SelectedOutputTab = Messages;
+            }
+
             SyncDatabase(result.DatabaseAfter);
         }
         finally
         {
+            streamTimer.Stop();
             executionCancellation = null;
             IsExecuting = false;
         }
@@ -197,7 +219,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         }
     }
 
-    private void ShowResults(ExecutionResult result)
+    private void RemoveResultTabs()
     {
         for (var index = OutputTabs.Count - 1; index >= 0; index--)
         {
@@ -206,16 +228,28 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
                 OutputTabs.RemoveAt(index);
             }
         }
+    }
 
-        foreach (var resultSet in result.ResultSets)
+    // The first result is shown as soon as it starts, so rows are visible while they stream.
+    private void AddResultTab(ResultSet resultSet)
+    {
+        var tab = new ResultTabViewModel(resultSet);
+        OutputTabs.Add(tab);
+        if (resultSet.Index == 0)
         {
-            OutputTabs.Add(new ResultTabViewModel(resultSet));
+            SelectedOutputTab = tab;
         }
+    }
 
-        Messages.Add(ExecutionMessage.Info($"{result.Status} in {result.Duration.TotalMilliseconds:N0} ms."));
-        SelectedOutputTab = result.Status == ExecutionStatus.Succeeded && result.ResultSets.Count > 0
-            ? OutputTabs[1]
-            : Messages;
+    private void SyncResultTabs()
+    {
+        foreach (var tab in OutputTabs)
+        {
+            if (tab is ResultTabViewModel result)
+            {
+                result.Sync();
+            }
+        }
     }
 
     private void SyncDatabase(string? database)

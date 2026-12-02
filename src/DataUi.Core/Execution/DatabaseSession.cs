@@ -18,6 +18,11 @@ public sealed class DatabaseSession : IAsyncDisposable
     private readonly ConnectionFactory connections;
     private readonly IQueryHistoryStore history;
     private readonly IDatabasePlatform platform;
+    // Rows are published in batches: big enough to keep locking cheap, flushed on a short timer so
+    // a slow trickle of rows still reaches the grid promptly.
+    private const int PublishBatchSize = 500;
+    private static readonly TimeSpan PublishInterval = TimeSpan.FromMilliseconds(50);
+
     private readonly SemaphoreSlim gate = new(1, 1);
     private DbConnection? connection;
     private bool hasConnectedBefore;
@@ -40,8 +45,16 @@ public sealed class DatabaseSession : IAsyncDisposable
 
     public bool IsOpen => connection?.State == ConnectionState.Open;
 
+    /// <param name="onResultSet">
+    /// Called on the reader thread as each result set starts, before its rows arrive, so callers can
+    /// show rows while they stream in.
+    /// </param>
     public async Task<ExecutionResult> ExecuteAsync(
-        string sql, ExecutionOptions options, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+        string sql,
+        ExecutionOptions options,
+        Action<ExecutionMessage> onMessage,
+        CancellationToken cancellationToken,
+        Action<ResultSet>? onResultSet = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(options);
@@ -57,7 +70,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         {
             var open = await EnsureOpenAsync(onMessage, cancellationToken).ConfigureAwait(false);
             using var messages = platform.SubscribeToMessages(open, onMessage);
-            rowsFetched = await RunAsync(open, sql, options, resultSets, onMessage, cancellationToken).ConfigureAwait(false);
+            rowsFetched = await RunAsync(open, sql, options, resultSets, onMessage, onResultSet, cancellationToken).ConfigureAwait(false);
             Database = NullIfEmpty(open.Database) ?? Database;
             result = new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database);
         }
@@ -80,6 +93,11 @@ public sealed class DatabaseSession : IAsyncDisposable
         }
         finally
         {
+            foreach (var resultSet in resultSets)
+            {
+                resultSet.MarkComplete();
+            }
+
             gate.Release();
         }
 
@@ -99,9 +117,14 @@ public sealed class DatabaseSession : IAsyncDisposable
             {
                 try
                 {
+                    if (!platform.SupportsChangeDatabase)
+                    {
+                        throw new NotSupportedException();
+                    }
+
                     await open.ChangeDatabaseAsync(database, cancellationToken).ConfigureAwait(false);
                 }
-                catch (DbException)
+                catch (Exception exception) when (exception is DbException or NotSupportedException)
                 {
                     await CloseAsync().ConfigureAwait(false);
                     Database = database;
@@ -153,6 +176,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         ExecutionOptions options,
         List<ResultSet> resultSets,
         Action<ExecutionMessage> onMessage,
+        Action<ResultSet>? onResultSet,
         CancellationToken cancellationToken)
     {
         await using var command = open.CreateCommand();
@@ -171,8 +195,11 @@ public sealed class DatabaseSession : IAsyncDisposable
                     continue;
                 }
 
-                var resultSet = await ReadResultSetAsync(reader, resultSets.Count, options.RowLimit, cancellationToken).ConfigureAwait(false);
+                var resultSet = CreateResultSet(reader, resultSets.Count);
                 resultSets.Add(resultSet);
+                onResultSet?.Invoke(resultSet);
+                await ReadRowsAsync(reader, resultSet, options.RowLimit, cancellationToken).ConfigureAwait(false);
+                resultSet.MarkComplete();
                 rowsFetched += resultSet.RowCount;
                 onMessage(ExecutionMessage.Info(resultSet.HasMoreRows
                     ? $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows fetched (limit reached; more rows available)."
@@ -192,37 +219,56 @@ public sealed class DatabaseSession : IAsyncDisposable
         return rowsFetched;
     }
 
-    private static async Task<ResultSet> ReadResultSetAsync(
-        DbDataReader reader, int index, int? rowLimit, CancellationToken cancellationToken)
+    private static ResultSet CreateResultSet(DbDataReader reader, int index)
     {
-        var fieldCount = reader.FieldCount;
-        var columns = new ResultColumn[fieldCount];
-        for (var ordinal = 0; ordinal < fieldCount; ordinal++)
+        var columns = new ResultColumn[reader.FieldCount];
+        for (var ordinal = 0; ordinal < columns.Length; ordinal++)
         {
             columns[ordinal] = new ResultColumn(
                 ordinal, reader.GetName(ordinal), reader.GetDataTypeName(ordinal), reader.GetFieldType(ordinal));
         }
 
-        var resultSet = new ResultSet(index, columns);
-        var limit = rowLimit ?? int.MaxValue;
-        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-        {
-            if (resultSet.RowCount >= limit)
-            {
-                // Remaining rows are discarded by NextResult so later statements in the batch still run.
-                resultSet.MarkHasMoreRows();
-                break;
-            }
-
-            resultSet.AddRow(ReadRow(reader, columns));
-        }
-
-        return resultSet;
+        return new ResultSet(index, columns);
     }
 
-    private static object?[] ReadRow(DbDataReader reader, ResultColumn[] columns)
+    private static async Task ReadRowsAsync(DbDataReader reader, ResultSet resultSet, int? rowLimit, CancellationToken cancellationToken)
     {
-        var values = new object?[columns.Length];
+        var columns = resultSet.Columns;
+        var limit = rowLimit ?? int.MaxValue;
+        var fetched = 0;
+        var batch = new List<object?[]>(PublishBatchSize);
+        var sinceFlush = Stopwatch.StartNew();
+        try
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                if (fetched >= limit)
+                {
+                    // Remaining rows are discarded by NextResult so later statements in the batch still run.
+                    resultSet.MarkHasMoreRows();
+                    break;
+                }
+
+                batch.Add(ReadRow(reader, columns));
+                fetched++;
+                if (batch.Count >= PublishBatchSize || sinceFlush.Elapsed >= PublishInterval)
+                {
+                    resultSet.AddRows(batch);
+                    batch.Clear();
+                    sinceFlush.Restart();
+                }
+            }
+        }
+        finally
+        {
+            // Rows read before a cancel or error are kept and shown.
+            resultSet.AddRows(batch);
+        }
+    }
+
+    private static object?[] ReadRow(DbDataReader reader, IReadOnlyList<ResultColumn> columns)
+    {
+        var values = new object?[columns.Count];
         try
         {
             reader.GetValues(values!);

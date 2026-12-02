@@ -5,6 +5,7 @@ public enum DatabasePlatformKind
     SqlServer = 1,
     MySql = 2,
     Sqlite = 3,
+    PostgreSql = 4,
 }
 
 public enum AuthenticationKind

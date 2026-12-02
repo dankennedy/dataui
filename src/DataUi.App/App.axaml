@@ -8,7 +8,8 @@
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://DataUi/Styles/Icons.axaml" />
       </ResourceDictionary.MergedDictionaries>
-      <FontFamily x:Key="CodeFontFamily">Cascadia Mono, JetBrains Mono, Consolas, Menlo, DejaVu Sans Mono, monospace</FontFamily>
+      <!-- Fira Code is bundled (SIL OFL, Assets/Fonts/OFL.txt) so every OS renders code identically. -->
+      <FontFamily x:Key="CodeFontFamily">avares://DataUi/Assets/Fonts#Fira Code, Cascadia Mono, Consolas, Menlo, monospace</FontFamily>
     </ResourceDictionary>
   </Application.Resources>
   <Application.Styles>

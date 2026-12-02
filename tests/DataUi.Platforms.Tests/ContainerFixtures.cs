@@ -2,11 +2,13 @@ using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Storage;
 using DataUi.Platforms.MySql;
+using DataUi.Platforms.PostgreSql;
 using DataUi.Platforms.SqlServer;
 using DataUi.Storage;
 using DotNet.Testcontainers.Containers;
 using Testcontainers.MsSql;
 using Testcontainers.MySql;
+using Testcontainers.PostgreSql;
 
 namespace DataUi.Platforms.Tests;
 
@@ -37,7 +39,7 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
         }
 
         Connections = new ConnectionFactory(
-            new PlatformRegistry([new SqlServerPlatform(new EntraTokenProvider(Secrets)), new MySqlPlatform()]),
+            new PlatformRegistry([new SqlServerPlatform(new EntraTokenProvider(Secrets)), new MySqlPlatform(), new PostgreSqlPlatform()]),
             Secrets,
             new NoPrompt());
 
@@ -45,12 +47,15 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
         {
             container = Build();
             await container.StartAsync();
-            await SeedAsync();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             UnavailableReason = $"Database container unavailable: {exception.Message}";
+            return;
         }
+
+        // Outside the try: a seed failure is a real failure, not a reason to skip.
+        await SeedAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -171,5 +176,47 @@ public sealed class MySqlFixture : ContainerFixture<MySqlContainer>
                 SELECT i, CONCAT('note ', i) FROM n;
             CREATE VIEW big_customer AS SELECT customer_id, name FROM customer WHERE balance > 1000;
             """);
+    }
+}
+
+public sealed class PostgreSqlFixture : ContainerFixture<PostgreSqlContainer>
+{
+    public override ConnectionProfile Profile => field ??= new ConnectionProfile
+    {
+        Name = "PostgreSQL container",
+        Platform = DatabasePlatformKind.PostgreSql,
+        Authentication = AuthenticationKind.Password,
+        Host = Container.Hostname,
+        Port = Container.GetMappedPublicPort(PostgreSqlBuilder.PostgreSqlPort),
+        Username = "postgres",
+        Database = "sales",
+        Encrypt = false,
+    };
+
+    protected override string Password => "postgres-test-password";
+
+    protected override PostgreSqlContainer Build() =>
+        new PostgreSqlBuilder("postgres:17")
+            .WithDatabase("sales")
+            .WithUsername("postgres")
+            .WithPassword(Password)
+            .Build();
+
+    protected override async Task SeedAsync()
+    {
+        await base.SeedAsync();
+        await RunAsync(
+            "sales",
+            """
+            CREATE SCHEMA crm;
+            CREATE TABLE crm.customer (customer_id integer PRIMARY KEY, name varchar(50) NOT NULL, balance numeric(10,2), created timestamptz NOT NULL DEFAULT now());
+            CREATE TABLE public.orders (order_id integer PRIMARY KEY, note text);
+            INSERT INTO public.orders (order_id, note) SELECT i, 'note ' || i FROM generate_series(1, 1000) AS i;
+            CREATE VIEW crm.big_customer AS SELECT customer_id, name FROM crm.customer WHERE balance > 1000;
+            CREATE FUNCTION public.say_hello() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'hello'; END $$;
+            """);
+
+        // PostgreSQL runs a multi-statement batch as one transaction, which CREATE DATABASE refuses.
+        await RunAsync("sales", "CREATE DATABASE archive;");
     }
 }

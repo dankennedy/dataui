@@ -59,7 +59,8 @@ public sealed class MainWindowTests
         var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
         editor.Text = "select * from orders";
         editor.TextArea.Focus().Should().BeTrue();
-        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+        editor.Select(0, editor.Text.Length);
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Alt);
         await WaitUntil(() => document.OutputTabs.Count == 2 && !document.IsExecuting);
 
         var result = document.OutputTabs[1].Should().BeOfType<ResultTabViewModel>().Subject;

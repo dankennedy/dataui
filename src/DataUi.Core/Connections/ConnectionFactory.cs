@@ -19,7 +19,7 @@ public sealed class PlatformRegistry
     {
         ArgumentNullException.ThrowIfNull(platforms);
         this.platforms = platforms.ToDictionary(platform => platform.Kind);
-        All = [.. this.platforms.Values.OrderBy(platform => platform.Kind)];
+        All = [.. platforms];
     }
 
     public IReadOnlyList<IDatabasePlatform> All { get; }

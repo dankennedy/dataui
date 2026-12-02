@@ -40,6 +40,12 @@ public interface IDatabasePlatform
     /// <summary>Hooks per-statement events on a command (e.g. rows affected) until disposed.</summary>
     IDisposable PrepareCommand(DbCommand command, Action<ExecutionMessage> onMessage);
 
+    /// <summary>
+    /// Whether an open session can switch database in place and keep its state. When false, the
+    /// session is reopened on the new database and the user is told its state was reset.
+    /// </summary>
+    bool SupportsChangeDatabase { get; }
+
     /// <summary>True when <see cref="PrepareCommand"/> already reports rows affected per statement.</summary>
     bool ReportsRowsAffectedPerStatement { get; }
 

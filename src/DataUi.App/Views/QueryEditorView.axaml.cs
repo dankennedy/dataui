@@ -13,13 +13,15 @@ public sealed partial class QueryEditorView : UserControl
 {
     private TextMate.Installation? textMate;
     private RegistryOptions? registryOptions;
+    private bool swallowNextTextInput;
 
     public QueryEditorView()
     {
         InitializeComponent();
         RunButton.Click += (_, _) => ExecuteCurrent();
-        // Tunnel so the shortcut is seen before the text area turns Enter into a new line.
+        // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
+        Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -55,13 +57,23 @@ public sealed partial class QueryEditorView : UserControl
         }
     }
 
+    // Alt+X (Option+X on macOS) runs the highlighted text, or the whole console when nothing is highlighted.
     private void OnEditorKeyDown(object? sender, KeyEventArgs e)
     {
-        var commandModifier = Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers
-            ?? KeyModifiers.Control;
-        if (e.Key == Key.Enter && e.KeyModifiers == commandModifier)
+        if (e.KeyModifiers == KeyModifiers.Alt && (e.PhysicalKey == PhysicalKey.X || e.Key == Key.X))
         {
             ExecuteCurrent();
+            swallowNextTextInput = true;
+            e.Handled = true;
+        }
+    }
+
+    // On macOS Option+X also produces a character ("≈"); keep it out of the editor.
+    private void OnEditorTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (swallowNextTextInput)
+        {
+            swallowNextTextInput = false;
             e.Handled = true;
         }
     }

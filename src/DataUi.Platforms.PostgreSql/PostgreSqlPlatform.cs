@@ -1,0 +1,133 @@
+using System.Data.Common;
+using System.Globalization;
+using System.Text;
+using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Platforms;
+using Npgsql;
+
+namespace DataUi.Platforms.PostgreSql;
+
+public sealed class PostgreSqlPlatform : DatabasePlatformBase
+{
+    public override DatabasePlatformKind Kind => DatabasePlatformKind.PostgreSql;
+
+    public override string DisplayName => "PostgreSQL";
+
+    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } = [AuthenticationKind.Password];
+
+    public override int? DefaultPort => 5432;
+
+    public override bool HasSchemas => true;
+
+    // A PostgreSQL connection is bound to one database; Npgsql's ChangeDatabase silently reopens,
+    // which would drop session state without telling the user.
+    public override bool SupportsChangeDatabase => false;
+
+    protected override string DatabasesSql =>
+        """
+        SELECT datname FROM pg_catalog.pg_database
+        WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT')
+        ORDER BY datname
+        """;
+
+    // System schemas (pg_*, information_schema), partitions and extension-owned functions are left
+    // out so the explorer shows the user's own objects.
+    protected override string ObjectsSql =>
+        """
+        SELECT n.nspname, c.relname, CASE WHEN c.relkind IN ('v', 'm') THEN 'V' ELSE 'T' END
+        FROM pg_catalog.pg_class AS c
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
+          AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+        UNION
+        SELECT n.nspname, p.proname, CASE p.prokind WHEN 'p' THEN 'P' ELSE 'F' END
+        FROM pg_catalog.pg_proc AS p
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+        WHERE p.prokind IN ('f', 'p')
+          AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+          AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_depend AS d WHERE d.objid = p.oid AND d.deptype = 'e')
+        """;
+
+    protected override string ColumnsSql =>
+        """
+        SELECT n.nspname, c.relname, a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, a.attnum
+        FROM pg_catalog.pg_attribute AS a
+        JOIN pg_catalog.pg_class AS c ON c.oid = a.attrelid
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE a.attnum > 0 AND NOT a.attisdropped
+          AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
+          AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+        """;
+
+    public override async Task<DbConnection> OpenAsync(
+        ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var builder = new NpgsqlConnectionStringBuilder
+        {
+            Host = profile.Host ?? "localhost",
+            Port = profile.Port ?? DefaultPort!.Value,
+            Username = profile.Username,
+            Password = password,
+            Database = database ?? profile.Database ?? "postgres",
+            SslMode = profile.Encrypt ? SslMode.Require : SslMode.Prefer,
+            Timeout = profile.ConnectTimeoutSeconds,
+            CommandTimeout = 0,
+            ApplicationName = "DataUi",
+            Pooling = true,
+        };
+
+        var connection = new NpgsqlConnection(builder.ConnectionString);
+        try
+        {
+            await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
+    {
+        var postgres = (NpgsqlConnection)connection;
+        void Handler(object sender, NpgsqlNoticeEventArgs e)
+        {
+            var notice = e.Notice;
+            var text = $"{notice.Severity}: {notice.MessageText}";
+            onMessage(notice.Severity is "WARNING" ? ExecutionMessage.Warning(text) : ExecutionMessage.Info(text));
+        }
+
+        postgres.Notice += Handler;
+        return new Unsubscriber(() => postgres.Notice -= Handler);
+    }
+
+    public override string DescribeError(Exception exception)
+    {
+        if (exception is not PostgresException postgres)
+        {
+            return base.DescribeError(exception);
+        }
+
+        var text = new StringBuilder().Append(CultureInfo.InvariantCulture, $"{postgres.Severity} {postgres.SqlState}: {postgres.MessageText}");
+        if (postgres.Position > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $" (at character {postgres.Position})");
+        }
+
+        if (!string.IsNullOrEmpty(postgres.Detail))
+        {
+            text.AppendLine().Append("Detail: ").Append(postgres.Detail);
+        }
+
+        if (!string.IsNullOrEmpty(postgres.Hint))
+        {
+            text.AppendLine().Append("Hint: ").Append(postgres.Hint);
+        }
+
+        return text.ToString();
+    }
+}

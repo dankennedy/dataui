@@ -3,3 +3,4 @@
 *.cs text diff=csharp
 *.axaml text
 *.png binary
+*.ttf binary

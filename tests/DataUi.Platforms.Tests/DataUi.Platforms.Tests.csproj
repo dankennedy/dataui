@@ -9,6 +9,7 @@
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="Testcontainers.MySql" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
   </ItemGroup>
 
   <ItemGroup>
@@ -16,6 +17,7 @@
     <ProjectReference Include="..\..\src\DataUi.Storage\DataUi.Storage.csproj" />
     <ProjectReference Include="..\..\src\DataUi.Platforms.SqlServer\DataUi.Platforms.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\DataUi.Platforms.MySql\DataUi.Platforms.MySql.csproj" />
+    <ProjectReference Include="..\..\src\DataUi.Platforms.PostgreSql\DataUi.Platforms.PostgreSql.csproj" />
   </ItemGroup>
 
   <ItemGroup>

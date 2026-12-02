@@ -29,7 +29,7 @@
         </ListBox>
       </DataTemplate>
       <DataTemplate DataType="vm:ResultTabViewModel">
-        <views:ResultsGridView Result="{Binding Result}" />
+        <views:ResultsGridView Result="{Binding}" />
       </DataTemplate>
     </TabControl.DataTemplates>
   </TabControl>
