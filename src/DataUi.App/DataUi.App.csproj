@@ -25,6 +25,7 @@
   <ItemGroup>
     <ProjectReference Include="..\DataUi.Core\DataUi.Core.csproj" />
     <ProjectReference Include="..\DataUi.Storage\DataUi.Storage.csproj" />
+    <ProjectReference Include="..\DataUi.Identity\DataUi.Identity.csproj" />
     <ProjectReference Include="..\DataUi.Platforms.SqlServer\DataUi.Platforms.SqlServer.csproj" />
     <ProjectReference Include="..\DataUi.Platforms.MySql\DataUi.Platforms.MySql.csproj" />
     <ProjectReference Include="..\DataUi.Platforms.PostgreSql\DataUi.Platforms.PostgreSql.csproj" />

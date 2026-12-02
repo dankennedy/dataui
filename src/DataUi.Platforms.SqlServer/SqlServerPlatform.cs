@@ -8,7 +8,7 @@ using Microsoft.Data.SqlClient;
 
 namespace DataUi.Platforms.SqlServer;
 
-public sealed class SqlServerPlatform(EntraTokenProvider tokens) : DatabasePlatformBase
+public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.SqlServer;
 
@@ -79,9 +79,16 @@ public sealed class SqlServerPlatform(EntraTokenProvider tokens) : DatabasePlatf
         }
 
         var connection = new SqlConnection(builder.ConnectionString);
-        if (profile.Authentication is AuthenticationKind.EntraInteractive or AuthenticationKind.AzureCli)
+        if (EntraScopes.IsEntra(profile.Authentication))
         {
-            connection.AccessTokenCallback = tokens.CreateCallback(profile);
+            connection.AccessTokenCallback = async (parameters, cancellationToken) =>
+            {
+                var scope = string.IsNullOrEmpty(parameters.Resource)
+                    ? EntraScopes.AzureSql
+                    : parameters.Resource.TrimEnd('/') + "/.default";
+                var token = await tokens.GetTokenAsync(profile, scope, cancellationToken).ConfigureAwait(false);
+                return new SqlAuthenticationToken(token.Token, token.ExpiresOn);
+            };
         }
 
         try

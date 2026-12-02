@@ -46,7 +46,7 @@ public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassF
             CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded);
-        result.ResultSets.Select(set => set.RowCount).Should().Equal(1, 1, 200, 1);
+        result.ResultSets.Select(set => set.RowCount).Should().Equal(1, 1, ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[2].HasMoreRows.Should().BeTrue();
         result.ResultSets[1].Rows[0].Should().Equal(7);
         messages.Should().Contain(message => message.Text == "NOTICE: hello");
@@ -92,6 +92,22 @@ public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassF
 
         result.ResultSets.Single().RowCount.Should().Be(300);
         rowsSeenBeforeCompletion.Should().BeInRange(1, 299, "rows are published in batches while the statement is still running");
+    }
+
+    private const string SslCheckSql = "SELECT current_user, (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid())";
+
+    [Fact]
+    public async Task Entra_connections_send_the_access_token_as_the_password_over_tls()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales", fixture.EntraProfile);
+
+        var result = await session.ExecuteAsync(SslCheckSql, ExecutionOptions.Default, _ => { }, CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
+        result.ResultSets[0].Rows[0][0].Should().Be("entra_user");
+        result.ResultSets[0].Rows[0][1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
+        fixture.Tokens.RequestedScopes.Should().Contain(Core.Connections.EntraScopes.OpenSourceDatabases);
     }
 
     [Fact]

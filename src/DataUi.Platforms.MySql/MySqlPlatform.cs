@@ -6,13 +6,14 @@ using MySqlConnector;
 
 namespace DataUi.Platforms.MySql;
 
-public sealed class MySqlPlatform : DatabasePlatformBase
+public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.MySql;
 
     public override string DisplayName => "MySQL";
 
-    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } = [AuthenticationKind.Password];
+    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } =
+        [AuthenticationKind.Password, AuthenticationKind.EntraInteractive, AuthenticationKind.AzureCli];
 
     public override int? DefaultPort => 3306;
 
@@ -37,6 +38,14 @@ public sealed class MySqlPlatform : DatabasePlatformBase
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var entra = EntraScopes.IsEntra(profile.Authentication);
+        if (entra)
+        {
+            // Azure Database for MySQL takes the Entra access token as the password; the server asks
+            // for it through the cleartext plugin, which MySqlConnector only allows over TLS.
+            password = (await tokens.GetTokenAsync(profile, EntraScopes.OpenSourceDatabases, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
         var builder = new MySqlConnectionStringBuilder
         {
             Server = profile.Host ?? "localhost",
@@ -44,7 +53,7 @@ public sealed class MySqlPlatform : DatabasePlatformBase
             UserID = profile.Username ?? string.Empty,
             Password = password ?? string.Empty,
             Database = database ?? profile.Database ?? string.Empty,
-            SslMode = profile.Encrypt ? MySqlSslMode.Required : MySqlSslMode.Preferred,
+            SslMode = profile.Encrypt || entra ? MySqlSslMode.Required : MySqlSslMode.Preferred,
             ConnectionTimeout = (uint)profile.ConnectTimeoutSeconds,
             DefaultCommandTimeout = 0,
             ApplicationName = "DataUi",

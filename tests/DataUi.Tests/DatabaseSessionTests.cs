@@ -6,7 +6,7 @@ namespace DataUi.Tests;
 public sealed class DatabaseSessionTests
 {
     [Fact]
-    public async Task Fetches_at_most_200_rows_by_default_and_flags_that_more_exist()
+    public async Task Fetches_at_most_500_rows_by_default_and_flags_that_more_exist()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
         await using var session = NewSession(environment);
@@ -35,12 +35,12 @@ public sealed class DatabaseSessionTests
     [Fact]
     public async Task Exactly_limit_rows_is_not_reported_as_having_more()
     {
-        await using var environment = await TestEnvironment.CreateAsync(orderRows: 200);
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: ExecutionOptions.DefaultRowLimit);
         await using var session = NewSession(environment);
 
         var result = await session.ExecuteAsync("SELECT * FROM orders", ExecutionOptions.Default, _ => { }, CancellationToken.None);
 
-        result.ResultSets.Single().RowCount.Should().Be(200);
+        result.ResultSets.Single().RowCount.Should().Be(ExecutionOptions.DefaultRowLimit);
         result.ResultSets.Single().HasMoreRows.Should().BeFalse();
     }
 

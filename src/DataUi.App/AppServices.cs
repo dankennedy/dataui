@@ -1,6 +1,7 @@
 using DataUi.Core.Connections;
 using DataUi.Core.Schema;
 using DataUi.Core.Storage;
+using DataUi.Identity;
 using DataUi.Platforms.MySql;
 using DataUi.Platforms.PostgreSql;
 using DataUi.Platforms.SqlServer;
@@ -16,11 +17,12 @@ public sealed class AppServices
     {
         Store = store;
         Secrets = secrets;
+        var tokens = new EntraTokenProvider(secrets);
         Platforms = new PlatformRegistry(
         [
-            new SqlServerPlatform(new EntraTokenProvider(secrets)),
-            new PostgreSqlPlatform(),
-            new MySqlPlatform(),
+            new SqlServerPlatform(tokens),
+            new PostgreSqlPlatform(tokens),
+            new MySqlPlatform(tokens),
             new SqlitePlatform(),
         ]);
         Connections = new ConnectionFactory(Platforms, secrets, passwordPrompt);

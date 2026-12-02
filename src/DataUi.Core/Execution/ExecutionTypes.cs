@@ -24,7 +24,7 @@ public sealed record ExecutionMessage(DateTimeOffset Timestamp, MessageSeverity 
 /// <param name="RowLimit">Maximum rows fetched per result set; null fetches all.</param>
 public sealed record ExecutionOptions(int? RowLimit)
 {
-    public const int DefaultRowLimit = 200;
+    public const int DefaultRowLimit = 500;
 
     public static ExecutionOptions Default { get; } = new(DefaultRowLimit);
 }

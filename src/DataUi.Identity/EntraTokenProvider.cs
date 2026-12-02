@@ -4,37 +4,25 @@ using Azure.Core;
 using Azure.Identity;
 using DataUi.Core.Connections;
 using DataUi.Core.Storage;
-using Microsoft.Data.SqlClient;
 
-namespace DataUi.Platforms.SqlServer;
+namespace DataUi.Identity;
 
 /// <summary>
-/// Microsoft Entra tokens for SQL Server connections (decision 0006). Interactive sign-in uses a
-/// persistent MSAL token cache plus a per-connection authentication record, so the browser is
-/// only needed the first time or when the refresh token expires.
+/// Microsoft Entra tokens for database connections (decisions 0006, 0014). Interactive sign-in
+/// uses a persistent MSAL token cache plus a per-connection authentication record, so the browser
+/// is only needed the first time or when the refresh token expires. One sign-in serves every
+/// scope (Azure SQL, Azure Database for PostgreSQL/MySQL) for that connection.
 /// </summary>
-public sealed class EntraTokenProvider(ISecretStore secrets)
+public sealed class EntraTokenProvider(ISecretStore secrets) : IAccessTokenSource
 {
-    private const string DefaultScope = "https://database.windows.net/.default";
     private static readonly TimeSpan RefreshMargin = TimeSpan.FromMinutes(5);
 
     private readonly ConcurrentDictionary<Guid, CredentialEntry> credentials = new();
 
-    public Func<SqlAuthenticationParameters, CancellationToken, Task<SqlAuthenticationToken>> CreateCallback(ConnectionProfile profile)
+    public async Task<AccessTokenResult> GetTokenAsync(ConnectionProfile profile, string scope, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        return async (parameters, cancellationToken) =>
-        {
-            var scope = string.IsNullOrEmpty(parameters.Resource)
-                ? DefaultScope
-                : parameters.Resource.TrimEnd('/') + "/.default";
-            var token = await GetTokenAsync(profile, scope, cancellationToken).ConfigureAwait(false);
-            return new SqlAuthenticationToken(token.Token, token.ExpiresOn);
-        };
-    }
-
-    private async Task<AccessToken> GetTokenAsync(ConnectionProfile profile, string scope, CancellationToken cancellationToken)
-    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(scope);
         var entry = credentials.AddOrUpdate(
             profile.Id,
             _ => new CredentialEntry(profile),
@@ -43,14 +31,15 @@ public sealed class EntraTokenProvider(ISecretStore secrets)
         await entry.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (entry.Token is { } cached && cached.ExpiresOn - RefreshMargin > DateTimeOffset.UtcNow)
+            if (entry.Tokens.TryGetValue(scope, out var cached) && cached.ExpiresOn - RefreshMargin > DateTimeOffset.UtcNow)
             {
-                return cached;
+                return new AccessTokenResult(cached.Token, cached.ExpiresOn);
             }
 
             entry.Credential ??= await CreateCredentialAsync(profile, scope, cancellationToken).ConfigureAwait(false);
-            entry.Token = await entry.Credential.GetTokenAsync(new TokenRequestContext([scope]), cancellationToken).ConfigureAwait(false);
-            return entry.Token.Value;
+            var token = await entry.Credential.GetTokenAsync(new TokenRequestContext([scope]), cancellationToken).ConfigureAwait(false);
+            entry.Tokens[scope] = token;
+            return new AccessTokenResult(token.Token, token.ExpiresOn);
         }
         finally
         {
@@ -99,7 +88,7 @@ public sealed class EntraTokenProvider(ISecretStore secrets)
 
         public TokenCredential? Credential { get; set; }
 
-        public AccessToken? Token { get; set; }
+        public Dictionary<string, AccessToken> Tokens { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public bool Matches(ConnectionProfile other) =>
             other.Authentication == profile.Authentication

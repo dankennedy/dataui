@@ -42,7 +42,7 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
-    public async Task Console_runs_against_the_selected_database_with_the_default_200_row_limit()
+    public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
         var (window, viewModel) = await ShowMainWindowAsync(environment);
@@ -64,7 +64,7 @@ public sealed class MainWindowTests
         await WaitUntil(() => document.OutputTabs.Count == 2 && !document.IsExecuting);
 
         var result = document.OutputTabs[1].Should().BeOfType<ResultTabViewModel>().Subject;
-        result.Header.Should().Be("Result 1 (200+)");
+        result.Header.Should().Be("Result 1 (500+)");
         document.SelectedOutputTab.Should().Be(result);
         window.GetVisualDescendants().OfType<DataGrid>().Single().Columns.Should().HaveCount(4);
         SaveFrame(window, "main-window-results.png");

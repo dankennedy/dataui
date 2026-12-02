@@ -3,6 +3,7 @@
     <Project Path="src/DataUi.App/DataUi.App.csproj" />
     <Project Path="src/DataUi.Core/DataUi.Core.csproj" />
     <Project Path="src/DataUi.Storage/DataUi.Storage.csproj" />
+    <Project Path="src/DataUi.Identity/DataUi.Identity.csproj" />
     <Project Path="src/DataUi.Platforms.MySql/DataUi.Platforms.MySql.csproj" />
     <Project Path="src/DataUi.Platforms.PostgreSql/DataUi.Platforms.PostgreSql.csproj" />
     <Project Path="src/DataUi.Platforms.Sqlite/DataUi.Platforms.Sqlite.csproj" />

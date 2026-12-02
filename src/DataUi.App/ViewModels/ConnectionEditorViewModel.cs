@@ -41,7 +41,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         Folder = profile.Folder;
         SelectedAuthentication = AuthenticationOptions.FirstOrDefault(option => option.Kind == profile.Authentication) ?? DefaultAuthentication();
         Host = profile.Host;
-        PortText = profile.Port?.ToString(CultureInfo.InvariantCulture);
+        PortText = PortTextFor(profile.Port ?? SelectedPlatform.DefaultPort);
         Database = profile.Database;
         Username = profile.Username;
         SavePassword = profile.SavePassword;
@@ -60,7 +60,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public IReadOnlyList<string> ExistingFolders { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AuthenticationOptions), nameof(IsServerBased), nameof(IsFileBased), nameof(IsSqlServer), nameof(PortWatermark), nameof(ShowAuthentication))]
+    [NotifyPropertyChangedFor(nameof(AuthenticationOptions), nameof(IsServerBased), nameof(IsFileBased), nameof(IsSqlServer), nameof(PortWatermark), nameof(ShowAuthentication), nameof(UsernameLabel), nameof(ShowUsername))]
     public partial IDatabasePlatform SelectedPlatform { get; set; }
 
     public IReadOnlyList<AuthenticationOption> AuthenticationOptions =>
@@ -128,11 +128,24 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
 
     public bool UsesEntra => SelectedAuthentication?.Kind is AuthenticationKind.EntraInteractive or AuthenticationKind.AzureCli;
 
-    public bool ShowUsername => SelectedAuthentication?.Kind is AuthenticationKind.Password or AuthenticationKind.EntraInteractive;
+    /// <summary>
+    /// SQL Server takes the Entra identity from the token, so a username is only a login hint there;
+    /// PostgreSQL and MySQL also need the database user the Entra identity maps to.
+    /// </summary>
+    public bool ShowUsername => SelectedAuthentication?.Kind switch
+    {
+        AuthenticationKind.Password or AuthenticationKind.EntraInteractive => true,
+        AuthenticationKind.AzureCli => !IsSqlServer,
+        _ => false,
+    };
 
-    public string UsernameLabel => SelectedAuthentication?.Kind == AuthenticationKind.EntraInteractive ? "Account (login hint)" : "Username";
+    private bool RequiresUsername => UsesPassword || (UsesEntra && !IsSqlServer);
 
-    public string PortWatermark => SelectedPlatform.DefaultPort is { } port ? $"Default {port.ToString(CultureInfo.InvariantCulture)}" : string.Empty;
+    public string UsernameLabel => UsesEntra
+        ? IsSqlServer ? "Account (login hint)" : "Database user (Entra)"
+        : "Username";
+
+    public string PortWatermark => SelectedPlatform.DefaultPort is { } port ? $"Default {PortTextFor(port)}" : string.Empty;
 
     public string PasswordWatermark => hasSavedPassword ? "Saved; leave blank to keep" : string.Empty;
 
@@ -206,12 +219,17 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     /// <summary>The profile written by the last successful save.</summary>
     public ConnectionProfile? Saved { get; private set; }
 
-    partial void OnSelectedPlatformChanged(IDatabasePlatform value)
+    partial void OnSelectedPlatformChanged(IDatabasePlatform oldValue, IDatabasePlatform newValue)
     {
-        if (SelectedAuthentication is null || !value.AuthenticationKinds.Contains(SelectedAuthentication.Kind))
+        // Follow the platform's default port unless the user typed their own.
+        if (string.IsNullOrWhiteSpace(PortText) || PortText == PortTextFor(((IDatabasePlatform?)oldValue)?.DefaultPort))
         {
-            SelectedAuthentication = DefaultAuthentication();
+            PortText = PortTextFor(newValue.DefaultPort);
         }
+
+        // Each platform's first authentication kind is its usual one (Entra for SQL Server, a password
+        // for PostgreSQL and MySQL), so a platform change starts from that.
+        SelectedAuthentication = DefaultAuthentication();
     }
 
     private bool CanRun() => !IsBusy;
@@ -282,9 +300,9 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
             port = parsed;
         }
 
-        if (UsesPassword && string.IsNullOrWhiteSpace(Username))
+        if (RequiresUsername && string.IsNullOrWhiteSpace(Username))
         {
-            return "Enter the username.";
+            return UsesEntra ? "Enter the database user the Entra identity maps to." : "Enter the username.";
         }
 
         return null;
@@ -295,6 +313,8 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         StatusText = text;
         StatusIsError = isError;
     }
+
+    private static string? PortTextFor(int? port) => port?.ToString(CultureInfo.InvariantCulture);
 
     private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

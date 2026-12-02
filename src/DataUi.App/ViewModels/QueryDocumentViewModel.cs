@@ -13,7 +13,7 @@ public sealed record RowLimitOption(string Label, int? Limit)
 {
     public static IReadOnlyList<RowLimitOption> All { get; } =
     [
-        new("200 rows", ExecutionOptions.DefaultRowLimit),
+        new("500 rows", ExecutionOptions.DefaultRowLimit),
         new("1,000 rows", 1_000),
         new("10,000 rows", 10_000),
         new("100,000 rows", 100_000),

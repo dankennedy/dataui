@@ -28,6 +28,17 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
 
     public InMemorySecretStore Secrets { get; } = new();
 
+    /// <summary>Stands in for Entra: the "token" is a password the seed gives an Entra-style database user.</summary>
+    public FakeTokenSource Tokens { get; } = new();
+
+    /// <summary>The profile, switched to Azure CLI auth as the Entra-mapped database user.</summary>
+    public ConnectionProfile EntraProfile => Profile with
+    {
+        Id = Guid.NewGuid(),
+        Authentication = AuthenticationKind.AzureCli,
+        Username = "entra_user",
+    };
+
     public ConnectionFactory Connections { get; private set; } = null!;
 
     public async ValueTask InitializeAsync()
@@ -39,7 +50,7 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
         }
 
         Connections = new ConnectionFactory(
-            new PlatformRegistry([new SqlServerPlatform(new EntraTokenProvider(Secrets)), new MySqlPlatform(), new PostgreSqlPlatform()]),
+            new PlatformRegistry([new SqlServerPlatform(Tokens), new MySqlPlatform(Tokens), new PostgreSqlPlatform(Tokens)]),
             Secrets,
             new NoPrompt());
 
@@ -70,8 +81,8 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
 
     public abstract ConnectionProfile Profile { get; }
 
-    public DatabaseSession NewSession(string? database = null) =>
-        new(Profile, database, Connections, new NullHistory());
+    public DatabaseSession NewSession(string? database = null, ConnectionProfile? profile = null) =>
+        new(profile ?? Profile, database, Connections, new NullHistory());
 
     protected abstract TContainer Build();
 
@@ -86,6 +97,19 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
         if (result.Status != ExecutionStatus.Succeeded)
         {
             throw new InvalidOperationException($"Seed failed: {result.ErrorMessage}");
+        }
+    }
+
+    public sealed class FakeTokenSource : IAccessTokenSource
+    {
+        public const string Token = "fake-entra-token-7f3c9a";
+
+        public List<string> RequestedScopes { get; } = [];
+
+        public Task<AccessTokenResult> GetTokenAsync(ConnectionProfile profile, string scope, CancellationToken cancellationToken)
+        {
+            RequestedScopes.Add(scope);
+            return Task.FromResult(new AccessTokenResult(Token, DateTimeOffset.UtcNow.AddHours(1)));
         }
     }
 
@@ -175,6 +199,8 @@ public sealed class MySqlFixture : ContainerFixture<MySqlContainer>
                 WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
                 SELECT i, CONCAT('note ', i) FROM n;
             CREATE VIEW big_customer AS SELECT customer_id, name FROM customer WHERE balance > 1000;
+            CREATE USER 'entra_user'@'%' IDENTIFIED BY 'fake-entra-token-7f3c9a';
+            GRANT SELECT ON sales.* TO 'entra_user'@'%';
             """);
     }
 }
@@ -197,6 +223,10 @@ public sealed class PostgreSqlFixture : ContainerFixture<PostgreSqlContainer>
 
     protected override PostgreSqlContainer Build() =>
         new PostgreSqlBuilder("postgres:17")
+            .WithCommand(
+                "-c", "ssl=on",
+                "-c", "ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem",
+                "-c", "ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key")
             .WithDatabase("sales")
             .WithUsername("postgres")
             .WithPassword(Password)
@@ -214,6 +244,9 @@ public sealed class PostgreSqlFixture : ContainerFixture<PostgreSqlContainer>
             INSERT INTO public.orders (order_id, note) SELECT i, 'note ' || i FROM generate_series(1, 1000) AS i;
             CREATE VIEW crm.big_customer AS SELECT customer_id, name FROM crm.customer WHERE balance > 1000;
             CREATE FUNCTION public.say_hello() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RAISE NOTICE 'hello'; END $$;
+            CREATE ROLE entra_user LOGIN PASSWORD 'fake-entra-token-7f3c9a';
+            GRANT USAGE ON SCHEMA crm TO entra_user;
+            GRANT SELECT ON ALL TABLES IN SCHEMA public, crm TO entra_user;
             """);
 
         // PostgreSQL runs a multi-statement batch as one transaction, which CREATE DATABASE refuses.

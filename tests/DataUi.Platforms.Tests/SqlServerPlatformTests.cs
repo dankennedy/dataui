@@ -57,7 +57,7 @@ public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFix
             CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded);
-        result.ResultSets.Select(set => set.RowCount).Should().Equal(1, 200, 1);
+        result.ResultSets.Select(set => set.RowCount).Should().Equal(1, ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[1].HasMoreRows.Should().BeTrue();
         result.ResultSets[0].Rows[0].Should().Equal(7);
         messages.Should().Contain(message => message.Text == "hello");

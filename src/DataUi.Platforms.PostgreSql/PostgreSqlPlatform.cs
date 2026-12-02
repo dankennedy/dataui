@@ -8,13 +8,14 @@ using Npgsql;
 
 namespace DataUi.Platforms.PostgreSql;
 
-public sealed class PostgreSqlPlatform : DatabasePlatformBase
+public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.PostgreSql;
 
     public override string DisplayName => "PostgreSQL";
 
-    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } = [AuthenticationKind.Password];
+    public override IReadOnlyList<AuthenticationKind> AuthenticationKinds { get; } =
+        [AuthenticationKind.Password, AuthenticationKind.EntraInteractive, AuthenticationKind.AzureCli];
 
     public override int? DefaultPort => 5432;
 
@@ -64,6 +65,13 @@ public sealed class PostgreSqlPlatform : DatabasePlatformBase
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var entra = EntraScopes.IsEntra(profile.Authentication);
+        if (entra)
+        {
+            // Azure Database for PostgreSQL takes the Entra access token as the password, over TLS.
+            password = (await tokens.GetTokenAsync(profile, EntraScopes.OpenSourceDatabases, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
         var builder = new NpgsqlConnectionStringBuilder
         {
             Host = profile.Host ?? "localhost",
@@ -71,7 +79,7 @@ public sealed class PostgreSqlPlatform : DatabasePlatformBase
             Username = profile.Username,
             Password = password,
             Database = database ?? profile.Database ?? "postgres",
-            SslMode = profile.Encrypt ? SslMode.Require : SslMode.Prefer,
+            SslMode = profile.Encrypt || entra ? SslMode.Require : SslMode.Prefer,
             Timeout = profile.ConnectTimeoutSeconds,
             CommandTimeout = 0,
             ApplicationName = "DataUi",

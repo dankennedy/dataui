@@ -43,7 +43,7 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
             CancellationToken.None);
 
         result.Status.Should().Be(ExecutionStatus.Succeeded);
-        result.ResultSets.Select(set => set.RowCount).Should().Equal(200, 1);
+        result.ResultSets.Select(set => set.RowCount).Should().Equal(ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[0].HasMoreRows.Should().BeTrue();
         result.ResultSets[1].Rows[0][0].Should().Be(5L);
     }
@@ -60,6 +60,23 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
 
         result.ResultSets[0].Rows[0][0].Should().Be("mysql");
         result.ResultSets[0].Rows[0][1].Should().Be(1L);
+    }
+
+    // CURRENT_USER() is user@host; the session cipher is empty when the connection is not encrypted.
+    private const string SslCheckSql = "SELECT SUBSTRING_INDEX(CURRENT_USER(), '@', 1), (SELECT VARIABLE_VALUE FROM performance_schema.session_status WHERE VARIABLE_NAME = 'Ssl_cipher')";
+
+    [Fact]
+    public async Task Entra_connections_send_the_access_token_as_the_password_over_tls()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales", fixture.EntraProfile);
+
+        var result = await session.ExecuteAsync(SslCheckSql, ExecutionOptions.Default, _ => { }, CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
+        result.ResultSets[0].Rows[0][0].Should().Be("entra_user");
+        result.ResultSets[0].Rows[0][1].Should().NotBeNull().And.NotBe(string.Empty, "the session must be encrypted");
+        fixture.Tokens.RequestedScopes.Should().Contain(Core.Connections.EntraScopes.OpenSourceDatabases);
     }
 
     [Fact]
