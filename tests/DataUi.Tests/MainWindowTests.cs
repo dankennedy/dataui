@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -457,6 +458,133 @@ public sealed class MainWindowTests
         public override DateTimeOffset GetUtcNow() => now;
 
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_D_selects_each_next_occurrence_and_typing_edits_them_all()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, view) = await OpenConsoleEditorAsync(environment);
+        editor.Text = "select HotelJobEntry.id from HotelJobEntry e join HotelJobEntryLine l on l.id = hoteljobentry.id";
+        editor.CaretOffset = "select Hotel".Length;
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        editor.SelectedText.Should().Be("HotelJobEntry", "the first Ctrl+D selects the word at the caret");
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+        view.MultiSelection.Ranges.Should().HaveCount(3, "HotelJobEntryLine is not the same word, and case is ignored");
+        SaveFrame(window, "editor-multi-selection.png");
+
+        foreach (var character in "Booking")
+        {
+            window.KeyTextInput(character.ToString());
+        }
+
+        editor.Text.Should().Be("select Booking.id from Booking e join HotelJobEntryLine l on l.id = Booking.id");
+        window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+        editor.Text.Should().Be("select Bookin.id from Bookin e join HotelJobEntryLine l on l.id = Bookin.id");
+
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        editor.Text.Should().Be("select Booking.id from Booking e join HotelJobEntryLine l on l.id = Booking.id", "each edit is one undo step");
+        view.MultiSelection.IsActive.Should().BeFalse("undo returns to a single caret");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_D_on_text_the_user_selected_finds_it_inside_longer_names_too()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, view) = await OpenConsoleEditorAsync(environment);
+        editor.Text = "SELECT * FROM dbo.WaypointJobEntry wje INNER JOIN dbo.Waypoint w ON wje.WaypointJobEntryId = w.WaypointJobEntryId";
+        editor.Select("SELECT * FROM dbo.".Length, "Waypoint".Length);
+        editor.TextArea.Focus();
+
+        for (var press = 0; press < 5; press++)
+        {
+            window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        }
+
+        view.MultiSelection.Ranges.Should().HaveCount(4, "every Waypoint, including inside WaypointJobEntry and WaypointJobEntryId");
+        view.MultiSelection.Ranges.Should().OnlyContain(range => editor.Document.GetText(range.Offset, range.Length) == "Waypoint");
+        foreach (var character in "Stop")
+        {
+            window.KeyTextInput(character.ToString());
+        }
+
+        editor.Text.Should().Be("SELECT * FROM dbo.StopJobEntry wje INNER JOIN dbo.Stop w ON wje.StopJobEntryId = w.StopJobEntryId");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Copy_cut_and_paste_work_in_the_editor_and_across_Ctrl_D_selections()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, view) = await OpenConsoleEditorAsync(environment);
+        var clipboard = window.Clipboard!;
+        editor.Text = "select alpha, beta from gamma";
+        editor.TextArea.Focus();
+
+        editor.Select(7, 5);
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        (await clipboard.TryGetTextAsync()).Should().Be("alpha");
+        editor.Select(14, 4);
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        editor.Text.Should().Be("select alpha,  from gamma");
+        editor.SelectionLength = 0;
+        editor.CaretOffset = editor.Text.Length;
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "select alpha,  from gammabeta");
+
+        // Three Ctrl+D selections: cut takes all three, one per line, and paste puts each back.
+        editor.Text = "x id, y id, z id";
+        editor.Select(2, 2);
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        view.MultiSelection.Ranges.Should().HaveCount(3);
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x , y , z ");
+        (await clipboard.TryGetTextAsync())!.ReplaceLineEndings("\n").Should().Be("id\nid\nid");
+        await clipboard.SetTextAsync("a\nb\nc");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x a, y b, z c");
+
+        await clipboard.SetTextAsync("q");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x aq, y bq, z cq"); // One line pastes into every caret.
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_R_opens_find_and_replace()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, _) = await OpenConsoleEditorAsync(environment);
+        editor.Text = "select * from orders o join orders p on p.order_id = o.order_id";
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.R, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+
+        editor.SearchPanel.IsOpened.Should().BeTrue();
+        editor.SearchPanel.IsReplaceMode.Should().BeTrue();
+        editor.SearchPanel.SearchPattern = "orders";
+        editor.SearchPanel.ReplacePattern = "bookings";
+        editor.SearchPanel.ReplaceAll();
+        editor.Text.Should().Be("select * from bookings o join bookings p on p.order_id = o.order_id");
+        SaveFrame(window, "editor-find-replace.png");
+        window.Close();
+    }
+
+    private static async Task<(MainWindow Window, TextEditor Editor, QueryEditorView View)> OpenConsoleEditorAsync(TestEnvironment environment)
+    {
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        await viewModel.SelectedConsole!.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        return (window, window.GetVisualDescendants().OfType<TextEditor>().Single(), window.GetVisualDescendants().OfType<QueryEditorView>().Single());
     }
 
     [AvaloniaFact]

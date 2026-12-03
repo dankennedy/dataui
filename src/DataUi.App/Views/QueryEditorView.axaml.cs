@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using AvaloniaEdit.CodeCompletion;
@@ -19,6 +20,10 @@ public sealed partial class QueryEditorView : UserControl
     private string? grammarScope;
     private bool swallowNextTextInput;
     private QueryDocumentViewModel? insertSource;
+    private readonly MultiSelection multiSelection;
+
+    /// <summary>The Ctrl+D selections; exposed for tests.</summary>
+    public MultiSelection MultiSelection => multiSelection;
     private double helpWidth = 460;
 
     // Help follows the caret once it settles, so typing does not navigate on every key.
@@ -27,6 +32,10 @@ public sealed partial class QueryEditorView : UserControl
     public QueryEditorView()
     {
         InitializeComponent();
+        multiSelection = new MultiSelection(Editor);
+
+        // A click puts the caret somewhere new, so it ends a multi-selection.
+        Editor.TextArea.AddHandler(PointerPressedEvent, (_, _) => multiSelection.Clear(), RoutingStrategies.Tunnel, handledEventsToo: true);
         RunButton.Click += (_, _) => ExecuteCurrent();
         ExportButton.Click += (_, _) => ExportCurrent();
         // Tunnel so the shortcut is seen before the text area handles the key itself.
@@ -220,6 +229,12 @@ public sealed partial class QueryEditorView : UserControl
     // Alt+X (Option+X on macOS) runs the highlighted text, or the whole console when nothing is highlighted.
     private void OnEditorKeyDown(object? sender, KeyEventArgs e)
     {
+        if (HandleMultiSelectionKey(e))
+        {
+            swallowNextTextInput = false;
+            return;
+        }
+
         if (e.KeyModifiers == KeyModifiers.Alt && (e.PhysicalKey == PhysicalKey.X || e.Key == Key.X))
         {
             ExecuteCurrent();
@@ -269,10 +284,100 @@ public sealed partial class QueryEditorView : UserControl
             swallowNextTextInput = false;
             e.Handled = true;
         }
+        else if (!string.IsNullOrEmpty(e.Text) && multiSelection.Type(e.Text))
+        {
+            e.Handled = true;
+        }
     }
 
-    // Selection if there is one, otherwise the whole console; statement-under-caret detection
-    // arrives with the per-dialect statement splitter (plan 001, phase 2).
+    // Ctrl+D adds the next occurrence; while several are selected, editing keys apply to all of
+    // them and keys that move the caret return to one. Ctrl+R opens find and replace.
+    private bool HandleMultiSelectionKey(KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.D || e.Key == Key.D))
+        {
+            multiSelection.SelectNext();
+            e.Handled = true;
+            return true;
+        }
+
+        if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.R || e.Key == Key.R))
+        {
+            multiSelection.Clear();
+            Editor.SearchPanel.IsReplaceMode = true;
+            Editor.SearchPanel.Open();
+            Editor.SearchPanel.Reactivate();
+            e.Handled = true;
+            return true;
+        }
+
+        if (!multiSelection.IsActive)
+        {
+            return false;
+        }
+
+        if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.C or Key.X or Key.V)
+        {
+            // While a query runs Ctrl+C cancels it (handled after this), even with selections.
+            if (e.Key == Key.C && DataContext is QueryDocumentViewModel { IsExecuting: true })
+            {
+                return false;
+            }
+
+            _ = ClipboardAsync(e.Key);
+            e.Handled = true;
+            return true;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Back:
+                e.Handled = multiSelection.Backspace();
+                return true;
+            case Key.Delete:
+                e.Handled = multiSelection.Delete();
+                return true;
+            case Key.Enter:
+                e.Handled = multiSelection.Type(multiSelection.NewLine);
+                return true;
+            case Key.Tab:
+                e.Handled = multiSelection.Type("	");
+                return true;
+            case Key.Escape:
+                multiSelection.Clear();
+                e.Handled = true;
+                return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown:
+            case Key.Z or Key.Y when e.KeyModifiers == KeyModifiers.Control:
+                multiSelection.Clear();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    // Copy, cut and paste across every Ctrl+D selection.
+    private async Task ClipboardAsync(Key key)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+        {
+            return;
+        }
+
+        if (key is Key.C or Key.X)
+        {
+            await clipboard.SetTextAsync(multiSelection.SelectedText);
+            if (key == Key.X)
+            {
+                multiSelection.DeleteSelections();
+            }
+        }
+        else if (await clipboard.TryGetTextAsync() is { Length: > 0 } text)
+        {
+            multiSelection.Paste(text);
+        }
+    }
+
     // Ctrl+E exports what Alt+X would run: the highlighted text, or the whole console.
     private void ExportCurrent()
     {
@@ -283,6 +388,8 @@ public sealed partial class QueryEditorView : UserControl
         }
     }
 
+    // Selection if there is one, otherwise the whole console; statement-under-caret detection
+    // arrives with the per-dialect statement splitter (plan 001, phase 2).
     private void ExecuteCurrent()
     {
         if (DataContext is not QueryDocumentViewModel document)
