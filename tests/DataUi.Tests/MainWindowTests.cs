@@ -179,7 +179,7 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
-    public async Task Ctrl_C_without_a_selection_cancels_a_running_query()
+    public async Task Ctrl_C_cancels_a_running_query_even_with_its_sql_selected()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
         var (window, viewModel) = await ShowMainWindowAsync(environment);
@@ -194,11 +194,7 @@ public sealed class MainWindowTests
         document.ExecuteCommand.Execute(editor.Text);
         await WaitUntil(() => document.IsExecuting);
         editor.TextArea.Focus();
-        editor.Select(0, 4);
-        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
-        document.IsExecuting.Should().BeTrue("with text selected, Ctrl+C copies");
-
-        editor.SelectionLength = 0;
+        editor.Select(0, editor.Text.Length);
         window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
         await WaitUntil(() => !document.IsExecuting);
 
