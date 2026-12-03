@@ -54,7 +54,8 @@ dates.
   - Relationship diagram tab (decision 0018):
     - expand foreign keys both ways, with inferred relationships drawn dashed;
     - "(All tables)"; three display modes;
-    - our own layered auto arrange; dragging, pan and zoom;
+    - our own layered auto arrange; dragging and panning;
+    - zoom with − / 100% / + buttons, Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel or pinch (20% to 300%);
     - copy or save as PNG.
   - Generate DDL on a table opens the SQL that creates it, with its constraints and indexes.
   - Export and Import connections (the explorer's ⋯ menu) move connections between machines as
@@ -68,9 +69,12 @@ dates.
     column resize and auto-fit. Paging 100k rows: median 5.4 ms, p95 12.6 ms.
 - **Distribution** (decision 0019): pushing a `v*` tag runs `.github/workflows/release.yml`, which
   publishes self-contained single-file packages (Linux x64 `.tar.gz`, Windows x64 `.zip`) with
-  per-user install scripts and `docs/installing.md`. `v0.1.0` was tagged on 2026-12-03; whether
-  the workflow succeeded has not been checked here. The owner installed a local Release build of
-  0.1.0 into the Start menu with `packaging/windows/install.ps1`.
+  per-user install scripts and `docs/installing.md`.
+  - **Tags:** `v0.1.0` and `v0.1.1` were pushed on 2026-12-03. The owner ran 0.1.0 on the Ubuntu
+    24.04 laptop and reported only the missing diagram zoom, which 0.1.1 adds.
+  - **Not checked here:** whether the release runs succeeded.
+  - **Local install:** a Release build of 0.1.1 is in the owner's Start menu, installed with
+    `packaging/windows/install.ps1`.
 - **Verified:** 153 unit/SQLite/headless UI tests; 34 integration tests (2 skip without the psql and
   mysql clients) against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
@@ -90,15 +94,14 @@ dates.
 
 ## Branches
 
-- `main`: everything to date, through release packaging and connection transfer (merged
-  2026-12-03, tagged `v0.1.0`). No open feature branches.
+- `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
+  `v0.1.1`). No open feature branches.
 
 ## Next
 
 1. Owner:
-   - Check the `v0.1.0` release run on GitHub Actions. If it failed, fix it and tag `v0.1.1`.
-   - Install on the Ubuntu 24.04 laptop following `INSTALL.md`, then import the exported
-     connections.
+   - Check the `v0.1.1` release run on GitHub Actions.
+   - Upgrade the laptop with `bash install.sh` from the new package.
 2. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
    explorer now shows a warning node if opening `master` fails. If it does, find how DataGrip lists
    databases with the same account.

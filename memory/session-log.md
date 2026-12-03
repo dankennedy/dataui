@@ -6,6 +6,23 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-03 (late evening): Laptop feedback, diagram zoom, v0.1.1
+
+- **Owner report:** 0.1.0 works on the Ubuntu 24.04 laptop; the only gap was zooming the diagram.
+  Ctrl+wheel existed but is undiscoverable and often unavailable on Linux touchpads.
+- **Merged to main and tagged `v0.1.1`** on the owner's instruction:
+  - zoom buttons (− / 100% / +) showing the level;
+  - Ctrl+=, Ctrl+- and Ctrl+0 on the focused canvas;
+  - touchpad pinch, through Avalonia's `PinchGestureRecognizer`, where the platform delivers it;
+  - a diagram toolbar that wraps on narrow windows.
+- **Release runs:** not checked here, for the same `gh` token reason as before.
+- **Local install:** rebuilt as 0.1.1, and the owner reinstalled it into the Start menu.
+- **Tests:** 153 app tests. Pinch is not covered, because the harness cannot simulate it.
+- **Next:**
+  - Confirm the v0.1.1 release and the laptop upgrade.
+  - The Azure SQL database list.
+  - Phase 2.
+
 ## 2026-12-03 (evening): Distribution, connection transfer, v0.1.0
 
 - **Merged to main** on the owner's instruction (decision 0019):
