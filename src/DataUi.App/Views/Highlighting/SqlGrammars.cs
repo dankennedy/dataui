@@ -15,6 +15,26 @@ public static class SqlGrammars
 {
     private static SqlDialect[] Dialects => field ??= [TransactSql(), PostgreSql(), MySql(), Sqlite()];
 
+    private static readonly Dictionary<string, HashSet<string>> KnownWords = [];
+
+    /// <summary>True when <paramref name="word"/> is one of the dialect's keywords, types or functions.</summary>
+    public static bool IsKnownWord(DatabasePlatformKind platform, string word)
+    {
+        var scope = ScopeFor(platform);
+        HashSet<string> words;
+        lock (KnownWords)
+        {
+            if (!KnownWords.TryGetValue(scope, out words!))
+            {
+                var dialect = Array.Find(Dialects, candidate => candidate.Scope == scope)!;
+                words = new HashSet<string>([.. dialect.Keywords, .. dialect.Control, .. dialect.Types, .. dialect.Functions, .. dialect.Constants], StringComparer.OrdinalIgnoreCase);
+                KnownWords[scope] = words;
+            }
+        }
+
+        return words.Contains(word.TrimStart('@'));
+    }
+
     public static string ScopeFor(DatabasePlatformKind platform) => platform switch
     {
         DatabasePlatformKind.SqlServer => "source.sql.tsql",

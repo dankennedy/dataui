@@ -203,6 +203,43 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task F1_opens_the_official_page_for_the_keyword_at_the_caret_and_closes_again()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "PRAGMA table_info(orders);\nSELECT group_concat(note) FROM orders";
+        editor.CaretOffset = 2;
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        document.IsHelpOpen.Should().BeTrue();
+        document.HelpTopic!.Url.Should().Be(new Uri("https://sqlite.org/pragma.html"));
+        var panel = window.GetVisualDescendants().OfType<SyntaxHelpPanel>().Single();
+        panel.IsVisible.Should().BeTrue();
+        panel.WebView.Should().NotBeNull();
+        panel.Bounds.Width.Should().BeGreaterThan(200);
+
+        editor.CaretOffset = editor.Text.IndexOf("group_concat", StringComparison.Ordinal) + 3;
+        await WaitUntil(() => document.HelpTopic.Title == "GROUP CONCAT");
+        document.HelpTopic.Url.Should().Be(new Uri("https://sqlite.org/lang_aggfunc.html#group_concat"));
+        SaveFrame(window, "main-window-syntax-help.png");
+
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        document.IsHelpOpen.Should().BeFalse();
+        panel.IsVisible.Should().BeFalse();
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_messages_tab_clear_button_removes_every_message()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);

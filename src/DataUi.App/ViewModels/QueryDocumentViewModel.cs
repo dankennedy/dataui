@@ -3,7 +3,9 @@ using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DataUi.App.Views.Highlighting;
 using DataUi.Core.Connections;
+using DataUi.Core.Help;
 using DataUi.Core.Execution;
 using DataUi.Core.Results;
 
@@ -89,6 +91,32 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand))]
     public partial bool IsExecuting { get; private set; }
+
+    /// <summary>Whether the syntax help panel is open beside the editor (F1).</summary>
+    [ObservableProperty]
+    public partial bool IsHelpOpen { get; set; }
+
+    /// <summary>The documentation page the help panel shows.</summary>
+    [ObservableProperty]
+    public partial HelpTopic? HelpTopic { get; private set; }
+
+    [RelayCommand]
+    private void CloseHelp() => IsHelpOpen = false;
+
+    /// <summary>
+    /// Points the help at the keyword around <paramref name="caret"/> in <paramref name="text"/>; leaves
+    /// the current page when nothing there is documented.
+    /// </summary>
+    public void ShowHelpAt(string text, int caret)
+    {
+        var context = new HelpContext(session?.ServerVersion, PlatformIcon.IsAzureSql(Connection.Host));
+        var platform = Connection.Platform;
+        if (SyntaxHelp.For(platform).Find(text, caret, context, word => SqlGrammars.IsKnownWord(platform, word)) is { } topic
+            && topic.Url != HelpTopic?.Url)
+        {
+            HelpTopic = topic;
+        }
+    }
 
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }

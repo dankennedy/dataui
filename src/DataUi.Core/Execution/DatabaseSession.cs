@@ -43,6 +43,9 @@ public sealed class DatabaseSession : IAsyncDisposable
     /// <summary>The database runs target; follows <c>USE</c> statements after each run.</summary>
     public string? Database { get; private set; }
 
+    /// <summary>The server's version as the driver reports it, once connected.</summary>
+    public string? ServerVersion { get; private set; }
+
     public bool IsOpen => connection?.State == ConnectionState.Open;
 
     /// <param name="onResultSet">
@@ -182,6 +185,7 @@ public sealed class DatabaseSession : IAsyncDisposable
 
         connection = await connections.OpenAsync(Profile, Database, cancellationToken).ConfigureAwait(false);
         Database = NullIfEmpty(connection.Database) ?? Database;
+        ServerVersion = connection.ServerVersion;
         onMessage(ExecutionMessage.Info(hasConnectedBefore
             ? $"The session to {Profile.Name} was lost; reconnected. Session state was reset."
             : $"Connected to {Profile.Name}{(Database is null ? string.Empty : $" ({Database})")}, server {connection.ServerVersion}."));

@@ -35,7 +35,7 @@ public sealed record PlatformIcon(string IconKey, IBrush Brush)
         };
     }
 
-    private static bool IsAzureSql(string? host)
+    public static bool IsAzureSql(string? host)
     {
         var name = host?.Trim().TrimEnd('.');
         if (string.IsNullOrEmpty(name))
