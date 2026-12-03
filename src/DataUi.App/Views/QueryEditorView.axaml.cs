@@ -3,9 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using AvaloniaEdit.CodeCompletion;
 using AvaloniaEdit.TextMate;
 using DataUi.App.ViewModels;
 using DataUi.App.Views.Highlighting;
+using DataUi.Core.Completion;
 using TextMateSharp.Grammars;
 
 namespace DataUi.App.Views;
@@ -35,6 +37,13 @@ public sealed partial class QueryEditorView : UserControl
             UpdateHelp();
         };
         Editor.TextArea.Caret.PositionChanged += (_, _) => RestartHelpTimer();
+        Editor.TextArea.TextEntered += (_, e) =>
+        {
+            if (e.Text is "." or " ")
+            {
+                _ = ShowCompletionAsync();
+            }
+        };
         DataContextChanged += (_, _) =>
         {
             ApplyGrammar();
@@ -117,6 +126,40 @@ public sealed partial class QueryEditorView : UserControl
         }
     }
 
+    /// <summary>The open completion list, if any; exposed for tests.</summary>
+    public CompletionWindow? Completion { get; private set; }
+
+    // Typing '.' or a space after FROM/JOIN, or Ctrl+Space, offers names from the cached schema.
+    private async Task ShowCompletionAsync()
+    {
+        if (Completion is not null || DataContext is not QueryDocumentViewModel document
+            || await document.GetCompletionSchemaAsync() is not { } schema)
+        {
+            return;
+        }
+
+        var caret = Editor.CaretOffset;
+        if (Completion is not null || SqlCompletion.Complete(Editor.Document.Text, caret, schema, document.PlatformHasSchemas) is not { } result)
+        {
+            return;
+        }
+
+        var window = new CompletionWindow(Editor.TextArea) { StartOffset = result.ReplaceStart, EndOffset = caret };
+        foreach (var item in result.Items)
+        {
+            window.CompletionList.CompletionData.Add(new SqlCompletionData(item, document.Connection.Platform));
+        }
+
+        if (caret > result.ReplaceStart)
+        {
+            window.CompletionList.SelectItem(Editor.Document.GetText(result.ReplaceStart, caret - result.ReplaceStart));
+        }
+
+        window.Closed += (_, _) => Completion = null;
+        Completion = window;
+        window.Show();
+    }
+
     private void RestartHelpTimer()
     {
         if (DataContext is QueryDocumentViewModel { IsHelpOpen: true })
@@ -171,6 +214,12 @@ public sealed partial class QueryEditorView : UserControl
         {
             ExecuteCurrent();
             swallowNextTextInput = true;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
+        {
+            swallowNextTextInput = false;
+            _ = ShowCompletionAsync();
             e.Handled = true;
         }
         else if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.None && DataContext is QueryDocumentViewModel helpDocument)

@@ -43,7 +43,7 @@ public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlat
         WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
           AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
         UNION
-        SELECT n.nspname, p.proname, CASE p.prokind WHEN 'p' THEN 'P' ELSE 'F' END
+        SELECT n.nspname, p.proname, CASE WHEN p.prokind = 'p' THEN 'P' WHEN p.proretset THEN 'R' ELSE 'F' END
         FROM pg_catalog.pg_proc AS p
         JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
         WHERE p.prokind IN ('f', 'p')

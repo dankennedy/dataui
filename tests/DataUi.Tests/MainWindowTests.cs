@@ -243,6 +243,49 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Typing_offers_tables_after_FROM_and_columns_after_an_alias_and_dot()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        await viewModel.SelectedDocument!.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var view = window.GetVisualDescendants().OfType<QueryEditorView>().Single();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.TextArea.Focus();
+
+        Type(window, "SELECT * FROM ");
+        await WaitUntil(() => view.Completion is not null);
+        view.Completion!.CompletionList.CompletionData.Select(item => item.Text).Should().Equal("customer", "orders", "order_summary");
+        SaveFrame(window, "main-window-completion.png");
+
+        Type(window, "orders");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        editor.Text.Should().Be("SELECT * FROM orders");
+        view.Completion.Should().BeNull();
+
+        Type(window, " o WHERE o.");
+        await WaitUntil(() => view.Completion is not null);
+        view.Completion!.CompletionList.CompletionData.Select(item => item.Text).Should().Equal("order_id", "customer_id", "total", "note");
+        Type(window, "to");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        editor.Text.Should().Be("SELECT * FROM orders o WHERE o.total");
+        window.Close();
+    }
+
+    private static void Type(Window window, string text)
+    {
+        foreach (var character in text)
+        {
+            window.KeyTextInput(character.ToString());
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    [AvaloniaFact]
     public async Task The_messages_tab_clear_button_removes_every_message()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);

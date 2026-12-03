@@ -39,7 +39,7 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
     protected override string ObjectsSql =>
         """
         SELECT s.name, o.name,
-               CASE o.type WHEN 'U' THEN 'T' WHEN 'V' THEN 'V' WHEN 'P' THEN 'P' ELSE 'F' END
+               CASE o.type WHEN 'U' THEN 'T' WHEN 'V' THEN 'V' WHEN 'P' THEN 'P' WHEN 'IF' THEN 'R' WHEN 'TF' THEN 'R' ELSE 'F' END
         FROM sys.objects AS o
         JOIN sys.schemas AS s ON s.schema_id = o.schema_id
         WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'P', 'FN', 'IF', 'TF')
@@ -64,7 +64,7 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
         JOIN sys.objects AS o ON o.object_id = c.object_id
         JOIN sys.schemas AS s ON s.schema_id = o.schema_id
         JOIN sys.types AS t ON t.user_type_id = c.user_type_id
-        WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V')
+        WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'IF', 'TF')
         """;
 
     public override async Task<DbConnection> OpenAsync(

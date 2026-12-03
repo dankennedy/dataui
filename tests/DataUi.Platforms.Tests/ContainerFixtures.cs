@@ -165,6 +165,7 @@ public sealed class SqlServerFixture : ContainerFixture<MsSqlContainer>
             INSERT INTO dbo.orders (order_id, note) SELECT value, CONCAT('note ', value) FROM GENERATE_SERIES(1, 1000);
             EXEC('CREATE VIEW crm.big_customer AS SELECT customer_id, name FROM crm.customer WHERE balance > 1000');
             EXEC('CREATE PROCEDURE dbo.say_hello AS PRINT ''hello''');
+            EXEC('CREATE FUNCTION crm.customers_over(@balance decimal(10,2)) RETURNS TABLE AS RETURN SELECT customer_id, name FROM crm.customer WHERE balance > @balance');
             """);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using DataUi.Core.Connections;
 using DataUi.Core.Platforms;
@@ -8,6 +9,10 @@ namespace DataUi.Core.Schema;
 /// <summary>Introspection, served from the local cache unless a refresh is asked for or nothing is cached.</summary>
 public sealed class SchemaService(ConnectionFactory connections, ISchemaCache cache, TimeProvider timeProvider)
 {
+    // The latest schema per connection and database, so completion reads it without the local
+    // database on every keystroke. Every load and refresh passes through here and replaces it.
+    private readonly ConcurrentDictionary<(Guid Connection, string Database), DatabaseSchema> loaded = new();
+
     public async Task<DatabaseList> GetDatabasesAsync(ConnectionProfile profile, bool refresh, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -66,9 +71,15 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         ConnectionProfile profile, string database, bool refresh, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        var key = (profile.Id, database);
+        if (!refresh && loaded.TryGetValue(key, out var inMemory))
+        {
+            return inMemory;
+        }
+
         if (!refresh && await cache.GetSchemaAsync(profile.Id, database, cancellationToken).ConfigureAwait(false) is { } cached)
         {
-            return cached;
+            return loaded[key] = cached;
         }
 
         var platform = connections.Platforms.Get(profile.Platform);
@@ -76,6 +87,6 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         var objects = await platform.GetSchemaObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
         var schema = new DatabaseSchema(database, objects, timeProvider.GetLocalNow());
         await cache.SaveSchemaAsync(profile.Id, schema, cancellationToken).ConfigureAwait(false);
-        return schema;
+        return loaded[key] = schema;
     }
 }

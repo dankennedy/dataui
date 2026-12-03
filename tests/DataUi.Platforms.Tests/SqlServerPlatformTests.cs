@@ -71,7 +71,9 @@ public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFix
             ("crm", "big_customer", SchemaObjectKind.View),
             ("dbo", "orders", SchemaObjectKind.Table),
             ("dbo", "say_hello", SchemaObjectKind.Procedure),
+            ("crm", "customers_over", SchemaObjectKind.TableFunction),
         ]);
+        objects.Single(item => item.Name == "customers_over").Columns.Select(column => column.Name).Should().Equal("customer_id", "name");
         objects.Single(item => item.Name == "customer").Columns.Select(column => (column.Name, column.DataType, column.IsNullable)).Should().Equal(
             ("customer_id", "int", false),
             ("name", "nvarchar(50)", false),

@@ -6,6 +6,9 @@ public enum SchemaObjectKind
     View = 2,
     Procedure = 3,
     Function = 4,
+
+    /// <summary>A function that returns rows, usable in FROM (SQL Server table-valued, PostgreSQL set-returning).</summary>
+    TableFunction = 5,
 }
 
 public sealed record SchemaColumn(string Name, string DataType, bool IsNullable, int Ordinal);
