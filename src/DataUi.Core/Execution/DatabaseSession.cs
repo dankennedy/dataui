@@ -195,7 +195,7 @@ public sealed class DatabaseSession : IAsyncDisposable
                     continue;
                 }
 
-                var resultSet = CreateResultSet(reader, resultSets.Count, platform.ValueTypesVaryByRow);
+                var resultSet = CreateResultSet(reader, resultSets.Count, platform);
                 resultSets.Add(resultSet);
                 onResultSet?.Invoke(resultSet);
                 await ReadRowsAsync(reader, resultSet, options.RowLimit, cancellationToken).ConfigureAwait(false);
@@ -219,16 +219,16 @@ public sealed class DatabaseSession : IAsyncDisposable
         return rowsFetched;
     }
 
-    private static ResultSet CreateResultSet(DbDataReader reader, int index, bool verifyValueTypes)
+    private static ResultSet CreateResultSet(DbDataReader reader, int index, IDatabasePlatform platform)
     {
         var columns = new ResultColumn[reader.FieldCount];
         for (var ordinal = 0; ordinal < columns.Length; ordinal++)
         {
             columns[ordinal] = new ResultColumn(
-                ordinal, reader.GetName(ordinal), reader.GetDataTypeName(ordinal), reader.GetFieldType(ordinal));
+                ordinal, reader.GetName(ordinal), reader.GetDataTypeName(ordinal), platform.GetFieldType(reader, ordinal));
         }
 
-        return new ResultSet(index, columns, verifyValueTypes);
+        return new ResultSet(index, columns, platform.ValueTypesVaryByRow, platform.TryReadValue);
     }
 
     private static async Task ReadRowsAsync(DbDataReader reader, ResultSet resultSet, int? rowLimit, CancellationToken cancellationToken)

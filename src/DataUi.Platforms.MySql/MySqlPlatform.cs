@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
@@ -60,6 +61,9 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
             ApplicationName = "DataUi",
             // Consoles use @variables freely; without this MySqlConnector treats them as parameters.
             AllowUserVariables = true,
+
+            // Zero dates are legal in MySQL; without this the driver throws on reading them.
+            AllowZeroDateTime = true,
             Pooling = true,
         };
 
@@ -74,6 +78,45 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // With AllowZeroDateTime the driver types date columns as MySqlDateTime. Storing them as DateTime
+    // keeps them in typed buffers; a column moves to boxed values only once it meets a zero date.
+    public override Type GetFieldType(DbDataReader reader, int ordinal)
+    {
+        var type = reader.GetFieldType(ordinal);
+        return type == typeof(MySqlDateTime) ? typeof(DateTime) : type;
+    }
+
+    // MySQL stores zero dates ('0000-00-00') and dates with a zero month or day, which DateTime
+    // cannot hold, so they show as MySQL writes them.
+    public override bool TryReadValue(DbDataReader reader, int ordinal, out object? value)
+    {
+        if (reader.GetFieldType(ordinal) != typeof(MySqlDateTime))
+        {
+            value = null;
+            return false;
+        }
+
+        var date = reader.GetFieldValue<MySqlDateTime>(ordinal);
+        if (date.IsValidDateTime)
+        {
+            value = date.GetDateTime();
+            return true;
+        }
+
+        var text = string.Create(CultureInfo.InvariantCulture, $"{date.Year:0000}-{date.Month:00}-{date.Day:00}");
+        if (!string.Equals(reader.GetDataTypeName(ordinal), "DATE", StringComparison.OrdinalIgnoreCase))
+        {
+            text += string.Create(CultureInfo.InvariantCulture, $" {date.Hour:00}:{date.Minute:00}:{date.Second:00}");
+            if (date.Microsecond != 0)
+            {
+                text += string.Create(CultureInfo.InvariantCulture, $".{date.Microsecond:000000}").TrimEnd('0');
+            }
+        }
+
+        value = text;
+        return true;
     }
 
     // SHOW CREATE takes no parameters, so the name is quoted as an identifier. The statement column
