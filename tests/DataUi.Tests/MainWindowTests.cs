@@ -355,6 +355,33 @@ public sealed class MainWindowTests
         connectorAfter.Start.Y.Should().BeApproximately(connectorBefore.Start.Y + moved, 0.5, "the connector leaves the dragged table's customer_id row");
         connectorAfter.End.Should().Be(connectorBefore.End, "the referenced table did not move");
 
+        // Zoom: the toolbar buttons, the keyboard and Ctrl+wheel, with the level shown.
+        var zoomText = window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ZoomText");
+        canvas.ResetZoom();
+        zoomText.Text.Should().Be(1.0.ToString("P0", System.Globalization.CultureInfo.CurrentCulture));
+        Click(window, Centre(window, window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ZoomInButton")));
+        canvas.Zoom.Should().BeApproximately(1.25, 0.001);
+        Click(window, Centre(window, window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ZoomOutButton")));
+        Click(window, Centre(window, window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ZoomOutButton")));
+        canvas.Zoom.Should().BeApproximately(0.8, 0.001);
+        zoomText.Text.Should().Be(0.8.ToString("P0", System.Globalization.CultureInfo.CurrentCulture));
+        canvas.Focus();
+        window.KeyPressQwerty(PhysicalKey.Equal, RawInputModifiers.Control);
+        canvas.Zoom.Should().BeApproximately(1.0, 0.001);
+        window.KeyPressQwerty(PhysicalKey.Minus, RawInputModifiers.Control);
+        canvas.Zoom.Should().BeApproximately(0.8, 0.001);
+        window.KeyPressQwerty(PhysicalKey.Digit0, RawInputModifiers.Control);
+        canvas.Zoom.Should().Be(1);
+        window.MouseWheel(canvas.TranslatePoint(new Point(200, 200), window)!.Value, new Vector(0, 2), RawInputModifiers.Control);
+        canvas.Zoom.Should().BeApproximately(1.15 * 1.15, 0.001);
+        for (var press = 0; press < 20; press++)
+        {
+            canvas.ZoomIn();
+        }
+
+        canvas.Zoom.Should().Be(RelationshipDiagram.MaximumZoom, "zoom has limits");
+        canvas.FitToView();
+
         diagram.SelectedDisplay = DiagramDisplayOption.All[0];
         diagram.Nodes.Should().OnlyContain(node => node.Rows.Count == 0);
         diagram.Nodes.Single(node => node.Table.Name == "customer").HasHeaderToggle.Should().BeTrue();
@@ -379,6 +406,9 @@ public sealed class MainWindowTests
         diagram.StatusText.Should().Be("Showing 3 tables and 2 relationships.");
         window.Close();
     }
+
+    private static Point Centre(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
 
     private static void Click(Window window, Point point)
     {

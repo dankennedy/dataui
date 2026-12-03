@@ -10,6 +10,10 @@ public sealed partial class DiagramView : UserControl
     public DiagramView()
     {
         InitializeComponent();
+        ZoomInButton.Click += (_, _) => Canvas.ZoomIn();
+        ZoomOutButton.Click += (_, _) => Canvas.ZoomOut();
+        ZoomResetButton.Click += (_, _) => Canvas.ResetZoom();
+        Canvas.ZoomChanged += (_, _) => ZoomText.Text = Canvas.Zoom.ToString("P0", System.Globalization.CultureInfo.CurrentCulture);
 
         // Choosing a suggestion, or pressing Enter on a typed name, adds the table and clears the box.
         TableSearch.SelectionChanged += (_, _) =>

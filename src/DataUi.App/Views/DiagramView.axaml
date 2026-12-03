@@ -7,7 +7,7 @@
   <DockPanel>
     <Border DockPanel.Dock="Top" Padding="4,3"
             BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
-      <StackPanel Orientation="Horizontal" Spacing="6">
+      <WrapPanel ItemSpacing="6" LineSpacing="4">
         <AutoCompleteBox x:Name="TableSearch" Width="300" PlaceholderText="Find a table to add…"
                          ItemsSource="{Binding TableNames}" FilterMode="Contains" MinimumPrefixLength="1" />
         <ComboBox x:Name="DisplayPicker" MinWidth="150" ToolTip.Tip="What each table shows"
@@ -22,10 +22,17 @@
                   ToolTip.Tip="Show relationships guessed from column names (dashed)" />
         <Button Content="Auto arrange" Command="{Binding AutoArrangeCommand}" ToolTip.Tip="Lay out every table so all are visible" />
         <Button Content="Fit" Command="{Binding FitCommand}" ToolTip.Tip="Fit the diagram to the window" />
+        <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <Button x:Name="ZoomOutButton" Content="−" MinWidth="30" ToolTip.Tip="Zoom out (Ctrl+-, or Ctrl+mouse wheel)" />
+          <Button x:Name="ZoomResetButton" MinWidth="58" ToolTip.Tip="Actual size (Ctrl+0)">
+            <TextBlock x:Name="ZoomText" Text="100%" />
+          </Button>
+          <Button x:Name="ZoomInButton" Content="+" MinWidth="30" ToolTip.Tip="Zoom in (Ctrl+=, or Ctrl+mouse wheel)" />
+        </StackPanel>
         <Button Content="Copy image" Command="{Binding CopyImageCommand}" ToolTip.Tip="Copy the whole diagram to the clipboard as an image" />
         <Button Content="Save image…" Command="{Binding SaveImageCommand}" ToolTip.Tip="Save the whole diagram as a PNG and copy its path" />
         <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.7" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" />
-      </StackPanel>
+      </WrapPanel>
     </Border>
     <views:RelationshipDiagram x:Name="Canvas" />
   </DockPanel>
