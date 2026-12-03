@@ -301,6 +301,20 @@ public sealed partial class QueryEditorView : UserControl
             return true;
         }
 
+        // Ctrl+/ (the slash key, or / on the number pad) toggles line comments.
+        if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey is PhysicalKey.Slash or PhysicalKey.NumPadDivide || e.Key is Key.OemQuestion or Key.Divide))
+        {
+            multiSelection.Clear();
+            var (start, length) = LineComments.Toggle(Editor.Document, Editor.SelectionStart, Editor.SelectionLength);
+            if (Editor.SelectionLength > 0)
+            {
+                Editor.Select(start, length);
+            }
+
+            e.Handled = true;
+            return true;
+        }
+
         if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.R || e.Key == Key.R))
         {
             multiSelection.Clear();

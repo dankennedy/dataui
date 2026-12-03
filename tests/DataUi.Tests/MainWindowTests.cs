@@ -557,6 +557,27 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_slash_toggles_line_comments_on_the_selected_lines_as_one_undo_step()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, _) = await OpenConsoleEditorAsync(environment);
+        editor.Text = "select *\nfrom orders\nwhere total > 1";
+        editor.Select(2, "select *\nfrom".Length - 2);
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.Slash, RawInputModifiers.Control);
+        editor.Text.Should().Be("-- select *\n-- from orders\nwhere total > 1");
+        editor.SelectedText.Should().Be("-- select *\n-- from orders", "the commented lines stay selected");
+
+        window.KeyPressQwerty(PhysicalKey.Slash, RawInputModifiers.Control);
+        editor.Text.Should().Be("select *\nfrom orders\nwhere total > 1");
+        window.KeyPressQwerty(PhysicalKey.Slash, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        editor.Text.Should().Be("select *\nfrom orders\nwhere total > 1", "one Ctrl+Z undoes a whole toggle");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Ctrl_R_opens_find_and_replace()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
