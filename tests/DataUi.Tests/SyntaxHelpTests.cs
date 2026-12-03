@@ -67,6 +67,19 @@ public sealed class SyntaxHelpTests
     }
 
     [Fact]
+    public void A_selected_phrase_is_looked_up_as_a_whole()
+    {
+        var help = SyntaxHelp.For(DatabasePlatformKind.SqlServer);
+        bool Known(string word) => word.ToUpperInvariant() is "BEGIN" or "DISTRIBUTED" or "TRANSACTION" or "FOO";
+
+        help.FindSelection("  create   table ", NoServer)!.Title.Should().Be("CREATE TABLE");
+        help.FindSelection("SET IDENTITY_INSERT dbo.orders ON", NoServer)!.Title.Should().Be("SET IDENTITY INSERT");
+        help.FindSelection("BEGIN DISTRIBUTED TRANSACTION", NoServer)!.Url.AbsolutePath.Should().EndWith("begin-distributed-transaction-transact-sql");
+        help.FindSelection("FOO BEGIN", NoServer, Known)!.IsSearch.Should().BeTrue("every selected word is a dialect word");
+        help.FindSelection("customer_reference orders", NoServer, Known).Should().BeNull("names are never sent");
+    }
+
+    [Fact]
     public void Every_dialect_has_an_index()
     {
         foreach (var platform in Enum.GetValues<DatabasePlatformKind>())

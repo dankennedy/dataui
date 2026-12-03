@@ -37,6 +37,7 @@ public sealed partial class QueryEditorView : UserControl
             UpdateHelp();
         };
         Editor.TextArea.Caret.PositionChanged += (_, _) => RestartHelpTimer();
+        Editor.TextArea.SelectionChanged += (_, _) => RestartHelpTimer();
         Editor.TextArea.TextEntered += (_, e) =>
         {
             if (e.Text is "." or " ")
@@ -174,6 +175,14 @@ public sealed partial class QueryEditorView : UserControl
     {
         if (DataContext is not QueryDocumentViewModel { IsHelpOpen: true } document)
         {
+            return;
+        }
+
+        // A selection is looked up as a phrase; long selections are code, not a phrase to look up.
+        const int maxPhrase = 100;
+        if (Editor.SelectionLength is > 0 and <= maxPhrase)
+        {
+            document.ShowHelpForSelection(Editor.SelectedText);
             return;
         }
 
