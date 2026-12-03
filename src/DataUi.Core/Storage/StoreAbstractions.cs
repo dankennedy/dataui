@@ -31,6 +31,9 @@ public interface IQueryHistoryStore
     Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<QueryHistoryEntry>> GetRecentAsync(int count, CancellationToken cancellationToken = default);
+
+    /// <summary>Deletes entries started before <paramref name="cutoff"/>; returns how many were deleted.</summary>
+    Task<int> DeleteHistoryBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default);
 }
 
 /// <summary>OS-protected storage for passwords and sign-in state.</summary>
