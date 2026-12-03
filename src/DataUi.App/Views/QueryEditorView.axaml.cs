@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Styling;
 using AvaloniaEdit.TextMate;
 using DataUi.App.ViewModels;
+using DataUi.App.Views.Highlighting;
 using TextMateSharp.Grammars;
 
 namespace DataUi.App.Views;
@@ -12,7 +13,8 @@ namespace DataUi.App.Views;
 public sealed partial class QueryEditorView : UserControl
 {
     private TextMate.Installation? textMate;
-    private RegistryOptions? registryOptions;
+    private SqlRegistryOptions? registryOptions;
+    private string? grammarScope;
     private bool swallowNextTextInput;
 
     public QueryEditorView()
@@ -22,6 +24,7 @@ public sealed partial class QueryEditorView : UserControl
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
+        DataContextChanged += (_, _) => ApplyGrammar();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -37,6 +40,7 @@ public sealed partial class QueryEditorView : UserControl
         ActualThemeVariantChanged -= OnThemeVariantChanged;
         textMate?.Dispose();
         textMate = null;
+        grammarScope = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -47,13 +51,29 @@ public sealed partial class QueryEditorView : UserControl
         var themeName = ActualThemeVariant == ThemeVariant.Dark ? ThemeName.DarkPlus : ThemeName.LightPlus;
         if (textMate is null || registryOptions is null)
         {
-            registryOptions = new RegistryOptions(themeName);
+            registryOptions = new SqlRegistryOptions(themeName);
             textMate = Editor.InstallTextMate(registryOptions);
-            textMate.SetGrammar(registryOptions.GetScopeByLanguageId(registryOptions.GetLanguageByExtension(".sql").Id));
+            ApplyGrammar();
         }
         else
         {
             textMate.SetTheme(registryOptions.LoadTheme(themeName));
+        }
+    }
+
+    // Each console highlights the dialect of its connection.
+    private void ApplyGrammar()
+    {
+        if (textMate is null || DataContext is not QueryDocumentViewModel document)
+        {
+            return;
+        }
+
+        var scope = SqlGrammars.ScopeFor(document.Connection.Platform);
+        if (scope != grammarScope)
+        {
+            textMate.SetGrammar(scope);
+            grammarScope = scope;
         }
     }
 
@@ -66,9 +86,15 @@ public sealed partial class QueryEditorView : UserControl
             swallowNextTextInput = true;
             e.Handled = true;
         }
+        else
+        {
+            // Windows and Linux produce no text for Alt+X, so the flag must not outlive the shortcut
+            // or it would swallow the next character typed.
+            swallowNextTextInput = false;
+        }
     }
 
-    // On macOS Option+X also produces a character ("≈"); keep it out of the editor.
+    // On macOS Option+X also produces a character ("≈") straight after the key; keep it out of the editor.
     private void OnEditorTextInput(object? sender, TextInputEventArgs e)
     {
         if (swallowNextTextInput)

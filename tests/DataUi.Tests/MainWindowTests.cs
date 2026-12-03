@@ -139,6 +139,15 @@ public sealed class MainWindowTests
         window.GetVisualDescendants().OfType<ResultGrid>().Single().ColumnCount.Should().Be(4);
         SaveFrame(window, "main-window-results.png");
 
+        // The first character typed after Alt+X must reach the editor.
+        editor.TextArea.Focus();
+        editor.SelectionLength = 0;
+        editor.CaretOffset = editor.Text.Length;
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        window.KeyTextInput(" ");
+        window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        editor.Text.Should().Be("select * from orders ");
+
         document.SelectedRowLimit = RowLimitOption.All[^1];
         document.ExecuteCommand.Execute("select * from orders");
         await WaitUntil(() => !document.IsExecuting && document.OutputTabs.Count == 2 && document.OutputTabs[1] != result);
