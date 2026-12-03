@@ -53,8 +53,13 @@
           <TreeView.ItemTemplate>
             <TreeDataTemplate DataType="vm:ExplorerNodeViewModel" ItemsSource="{Binding Children}">
               <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent" ToolTip.Tip="{Binding ToolTip}">
-                <PathIcon Classes="glyph"
-                          Data="{Binding IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
+                <Panel>
+                  <PathIcon Classes="glyph" IsVisible="{Binding IconBrush, Converter={x:Static ObjectConverters.IsNull}}"
+                            Data="{Binding IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
+                  <PathIcon Classes="glyph" IsVisible="{Binding IconBrush, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            Foreground="{Binding IconBrush}"
+                            Data="{Binding IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
+                </Panel>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
                 <TextBlock Classes="badge" Text="{Binding Badge}" IsVisible="{Binding Badge, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>

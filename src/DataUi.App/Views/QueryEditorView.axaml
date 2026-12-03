@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DataUi.App.ViewModels"
              xmlns:ae="using:AvaloniaEdit"
+             xmlns:views="using:DataUi.App.Views"
              x:Class="DataUi.App.Views.QueryEditorView"
              x:DataType="vm:QueryDocumentViewModel">
   <DockPanel>
@@ -14,7 +15,9 @@
         <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">
           <PathIcon Classes="glyph" Data="{StaticResource IconStop}" />
         </Button>
-        <TextBlock Text="{Binding Connection.Name}" VerticalAlignment="Center" Margin="6,0,2,0"
+        <PathIcon Classes="glyph" Margin="6,0,0,0" VerticalAlignment="Center" Foreground="{Binding ConnectionIcon.Brush}"
+                  Data="{Binding ConnectionIcon.IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
+        <TextBlock Text="{Binding Connection.Name}" VerticalAlignment="Center" Margin="0,0,2,0"
                    MaxWidth="280" TextTrimming="CharacterEllipsis" ToolTip.Tip="Connection" />
         <ComboBox x:Name="DatabasePicker" MinWidth="140" MaxWidth="260" PlaceholderText="Database"
                   ToolTip.Tip="Database"

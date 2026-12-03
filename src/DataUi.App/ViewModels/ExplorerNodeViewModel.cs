@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using DataUi.Core.Connections;
 using DataUi.Core.Schema;
@@ -59,7 +60,7 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsLoading { get; private set; }
 
-    public string IconKey => Kind switch
+    public virtual string IconKey => Kind switch
     {
         ExplorerNodeKind.Folder => "IconFolder",
         ExplorerNodeKind.Connection => "IconServer",
@@ -71,6 +72,9 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
         ExplorerNodeKind.Column => "IconColumn",
         _ => "IconInfo",
     };
+
+    /// <summary>Colour for <see cref="IconKey"/>; null to use the text colour.</summary>
+    public virtual IBrush? IconBrush => null;
 
     /// <summary>The connection this node belongs to, if any.</summary>
     public virtual ConnectionProfile? Profile => Parent?.Profile;
@@ -154,10 +158,17 @@ public sealed class ConnectionNodeViewModel : ExplorerNodeViewModel
     {
         this.profile = profile;
         this.services = services;
+        icon = PlatformIcon.For(profile);
         ToolTip = services.Platforms.Get(profile.Platform).DisplayName;
     }
 
+    private readonly PlatformIcon icon;
+
     public override ConnectionProfile Profile => profile;
+
+    public override string IconKey => icon.IconKey;
+
+    public override IBrush? IconBrush => icon.Brush;
 
     protected override async Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken)
     {
