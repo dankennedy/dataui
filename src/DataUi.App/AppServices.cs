@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using DataUi.Core.Connections;
 using DataUi.Core.Schema;
 using DataUi.Core.Storage;
@@ -39,6 +40,12 @@ public sealed class AppServices
 
     public SchemaService Schema { get; }
 
+    /// <summary>How long query history is kept.</summary>
+    public const int HistoryRetentionMonths = 6;
+
+    /// <summary>The startup trim of old query history; it runs in the background so startup does not wait.</summary>
+    public Task HistoryTrimmed { get; private init; } = Task.CompletedTask;
+
     /// <summary>Per-user data folder; <c>DATAUI_HOME</c> overrides it (tests, portable installs).</summary>
     public static string DefaultHome =>
         Environment.GetEnvironmentVariable("DATAUI_HOME") is { Length: > 0 } home
@@ -49,6 +56,22 @@ public sealed class AppServices
         string home, ISecretStore? secrets, IPasswordPrompt passwordPrompt, CancellationToken cancellationToken = default)
     {
         var store = await LocalStore.OpenAsync(Path.Combine(home, "dataui.db"), cancellationToken).ConfigureAwait(false);
-        return new AppServices(store, secrets ?? OsSecretStore.Create(home), passwordPrompt);
+        return new AppServices(store, secrets ?? OsSecretStore.Create(home), passwordPrompt)
+        {
+            HistoryTrimmed = Task.Run(() => TrimHistoryAsync(store), CancellationToken.None),
+        };
+    }
+
+    private static async Task TrimHistoryAsync(LocalStore store)
+    {
+        try
+        {
+            await store.DeleteHistoryBeforeAsync(DateTimeOffset.Now.AddMonths(-HistoryRetentionMonths)).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            // Old history only costs disk space; the next start tries again.
+            Trace.TraceWarning($"Could not trim query history: {exception.Message}");
+        }
     }
 }

@@ -1,5 +1,7 @@
 using AwesomeAssertions;
+using DataUi.App;
 using DataUi.Core.Connections;
+using DataUi.Core.Execution;
 using DataUi.Core.Schema;
 
 namespace DataUi.Tests;
@@ -63,5 +65,29 @@ public sealed class LocalStoreTests
 
         databases.Databases.Should().Equal("main");
         (await environment.Store.GetDatabasesAsync(environment.SampleProfile.Id))!.Databases.Should().Equal("main");
+    }
+
+    [Fact]
+    public async Task Starting_the_app_deletes_query_history_older_than_six_months()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var now = DateTimeOffset.Now;
+        QueryHistoryEntry Entry(string sql, DateTimeOffset startedAt) =>
+            new(Guid.NewGuid(), null, sql, startedAt, TimeSpan.FromMilliseconds(5), 1, ExecutionStatus.Succeeded, null);
+
+        // Offsets differ, as they do across daylight saving, so the cutoff must compare instants.
+        await environment.Store.AddAsync(Entry("old", now.AddMonths(-6).AddHours(-1).ToOffset(TimeSpan.FromHours(5))));
+        await environment.Store.AddAsync(Entry("kept", now.AddMonths(-6).AddHours(1).ToOffset(TimeSpan.FromHours(-5))));
+        await environment.Store.AddAsync(Entry("recent", now));
+
+        var services = await AppServices.CreateAsync(environment.Directory, environment.Secrets, new NoPasswordPrompt());
+        await services.HistoryTrimmed;
+
+        (await environment.Store.GetRecentAsync(10)).Select(entry => entry.Sql).Should().Equal("recent", "kept");
+    }
+
+    private sealed class NoPasswordPrompt : IPasswordPrompt
+    {
+        public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 }

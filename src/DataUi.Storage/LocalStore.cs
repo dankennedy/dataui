@@ -316,6 +316,16 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         return entries;
     }
 
+    public async Task<int> DeleteHistoryBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+
+        // started_at keeps the local offset it was recorded with, so compare instants, not text.
+        await using var command = Command(connection, "DELETE FROM query_history WHERE julianday(started_at) < julianday($cutoff)");
+        command.Parameters.AddWithValue("$cutoff", Timestamp(cutoff));
+        return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {
         var connection = new SqliteConnection(connectionString);

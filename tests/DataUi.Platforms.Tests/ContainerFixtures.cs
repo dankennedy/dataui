@@ -125,6 +125,8 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
 
         public Task<IReadOnlyList<QueryHistoryEntry>> GetRecentAsync(int count, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<QueryHistoryEntry>>([]);
+
+        public Task<int> DeleteHistoryBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default) => Task.FromResult(0);
     }
 }
 
