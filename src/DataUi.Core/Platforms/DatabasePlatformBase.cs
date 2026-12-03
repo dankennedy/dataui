@@ -26,6 +26,14 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     public virtual bool ValueTypesVaryByRow => false;
 
+    public virtual Type GetFieldType(DbDataReader reader, int ordinal) => reader.GetFieldType(ordinal);
+
+    public virtual bool TryReadValue(DbDataReader reader, int ordinal, out object? value)
+    {
+        value = null;
+        return false;
+    }
+
     public virtual string? CatalogDatabase => null;
 
     /// <summary>

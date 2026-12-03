@@ -3,6 +3,12 @@ using System.Data.Common;
 namespace DataUi.Core.Results;
 
 /// <summary>
+/// Reads a non-null value the platform's own way where the provider's value is unusable, such as a
+/// MySQL zero date; returns false to take the provider's value.
+/// </summary>
+public delegate bool PlatformValueReader(DbDataReader reader, int ordinal, out object? value);
+
+/// <summary>
 /// Storage for one result column. Values live in fixed-size chunks so growth never copies existing
 /// data and no single allocation reaches the large object heap. One writer appends; readers may
 /// read rows below the result's published count concurrently (see <see cref="ResultSet"/>).
@@ -14,6 +20,8 @@ internal abstract class ColumnBuffer
     /// would otherwise convert silently (SQLite turns the text 'two' in an INTEGER column into 0).
     /// </summary>
     protected bool VerifyValueTypes { get; private set; }
+
+    protected PlatformValueReader? ReadPlatformValue { get; private set; }
 
     protected const int ChunkShift = 12;
     protected const int ChunkSize = 1 << ChunkShift;
@@ -29,10 +37,11 @@ internal abstract class ColumnBuffer
     public abstract object? GetValue(int row);
 
     /// <summary>Picks the cheapest buffer for a column's reported CLR type.</summary>
-    public static ColumnBuffer For(Type clrType, bool verifyValueTypes)
+    public static ColumnBuffer For(Type clrType, bool verifyValueTypes, PlatformValueReader? readPlatformValue = null)
     {
         var buffer = For(clrType);
         buffer.VerifyValueTypes = verifyValueTypes;
+        buffer.ReadPlatformValue = readPlatformValue;
         return buffer;
     }
 
@@ -72,7 +81,7 @@ internal abstract class ColumnBuffer
     /// <summary>Copies rows below <paramref name="rowCount"/> into a buffer that holds any value.</summary>
     public ObjectColumnBuffer ToObjectBuffer(int rowCount)
     {
-        var promoted = new ObjectColumnBuffer();
+        var promoted = new ObjectColumnBuffer { ReadPlatformValue = ReadPlatformValue };
         for (var row = 0; row < rowCount; row++)
         {
             promoted.TryAppend(GetValue(row), row);
@@ -245,7 +254,14 @@ internal sealed class ObjectColumnBuffer : ColumnBuffer
         object? value;
         try
         {
-            value = reader.IsDBNull(ordinal) ? null : reader.GetValue(ordinal);
+            if (reader.IsDBNull(ordinal))
+            {
+                value = null;
+            }
+            else if (ReadPlatformValue is null || !ReadPlatformValue(reader, ordinal, out value))
+            {
+                value = reader.GetValue(ordinal);
+            }
         }
         catch (Exception exception) when (exception is InvalidCastException or NotSupportedException or FileNotFoundException or InvalidOperationException or FormatException or OverflowException)
         {

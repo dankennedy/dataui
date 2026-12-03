@@ -23,12 +23,13 @@ public sealed class ResultSet
     /// Check each value's actual type before storing it typed; needed where a column's values may
     /// differ in type row by row (<see cref="Platforms.IDatabasePlatform.ValueTypesVaryByRow"/>).
     /// </param>
-    public ResultSet(int index, IReadOnlyList<ResultColumn> columns, bool verifyValueTypes = false)
+    /// <param name="readPlatformValue">The platform's reader for values whose provider form is unusable.</param>
+    public ResultSet(int index, IReadOnlyList<ResultColumn> columns, bool verifyValueTypes = false, PlatformValueReader? readPlatformValue = null)
     {
         ArgumentNullException.ThrowIfNull(columns);
         Index = index;
         Columns = columns;
-        buffers = [.. columns.Select(column => ColumnBuffer.For(column.ClrType, verifyValueTypes))];
+        buffers = [.. columns.Select(column => ColumnBuffer.For(column.ClrType, verifyValueTypes, readPlatformValue))];
     }
 
     /// <summary>Zero-based position of this result within its execution.</summary>
@@ -81,10 +82,12 @@ public sealed class ResultSet
             {
                 buffers[column].Append(reader, column, row);
             }
-            catch (Exception exception) when (exception is InvalidCastException or FormatException or OverflowException or NotSupportedException)
+            catch (Exception exception) when (exception is not (DbException or OperationCanceledException or OutOfMemoryException))
             {
                 // The value does not match the column's declared type (SQLite allows any value in
-                // any column; MySQL zero dates). Keep the column as boxed values from here on.
+                // any column; MySQL zero dates). Providers signal this with their own exception types
+                // (MySqlConversionException), so anything but a database or fatal error qualifies.
+                // Keep the column as boxed values from here on.
                 Promote(column, row).Append(reader, column, row);
             }
         }

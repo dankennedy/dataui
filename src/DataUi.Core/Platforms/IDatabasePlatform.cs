@@ -65,6 +65,15 @@ public interface IDatabasePlatform
     /// </summary>
     bool ValueTypesVaryByRow { get; }
 
+    /// <summary>The CLR type results store a column as; normally the provider's field type.</summary>
+    Type GetFieldType(DbDataReader reader, int ordinal);
+
+    /// <summary>
+    /// Reads a non-null value the platform's own way where the provider's value is unusable (MySQL
+    /// zero dates). Called only for columns stored as boxed values; false takes the provider's value.
+    /// </summary>
+    bool TryReadValue(DbDataReader reader, int ordinal, out object? value);
+
     /// <summary>True when <see cref="PrepareCommand"/> already reports rows affected per statement.</summary>
     bool ReportsRowsAffectedPerStatement { get; }
 

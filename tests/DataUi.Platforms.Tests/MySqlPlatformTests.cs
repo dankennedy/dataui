@@ -57,10 +57,36 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
             _ => { },
             CancellationToken.None);
 
-        result.Status.Should().Be(ExecutionStatus.Succeeded);
+        result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
         result.ResultSets.Select(set => set.RowCount).Should().Equal(ExecutionOptions.DefaultRowLimit, 1);
         result.ResultSets[0].HasMoreRows.Should().BeTrue();
         result.ResultSets[1].GetRow(0)[0].Should().Be(5L);
+    }
+
+    [Fact]
+    public async Task Zero_and_partial_dates_show_as_MySQL_writes_them()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+
+        var result = await session.ExecuteAsync(
+            """
+            SET SESSION sql_mode = '';
+            CREATE TEMPORARY TABLE legacy_dates (at DATETIME(3), on_day DATE, stamped TIMESTAMP NULL);
+            INSERT INTO legacy_dates VALUES
+                ('0000-00-00 00:00:00', '2020-05-00', '0000-00-00 00:00:00'),
+                ('2024-01-02 03:04:05.678', '2024-01-02', NULL);
+            SELECT * FROM legacy_dates;
+            """,
+            ExecutionOptions.Default,
+            _ => { },
+            CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
+        var rows = result.ResultSets.Single();
+        rows.Columns.Select(column => column.ClrType).Should().AllBeEquivalentTo(typeof(DateTime));
+        rows.GetRow(0).Should().Equal("0000-00-00 00:00:00", "2020-05-00", "0000-00-00 00:00:00");
+        rows.GetRow(1).Should().Equal(new DateTime(2024, 1, 2, 3, 4, 5, 678), new DateTime(2024, 1, 2), null);
     }
 
     [Fact]
