@@ -98,14 +98,17 @@ public sealed class ConnectionEditorTests
 
         public Task<bool> ShowExportAsync(ExportDialogViewModel options) => Task.FromResult(ShowExport(options));
 
-        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
-            Task.FromResult<string?>(null);
+        public string? SavePath { get; set; }
+
+        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) => Task.FromResult(SavePath);
 
         public Func<RestoreDialogViewModel, bool> ShowRestore { get; set; } = _ => false;
 
         public Task<bool> ShowRestoreAsync(RestoreDialogViewModel restore) => Task.FromResult(ShowRestore(restore));
 
-        public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) => Task.FromResult<string?>(null);
+        public string? OpenPath { get; set; }
+
+        public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) => Task.FromResult(OpenPath);
 
         public Task CopyTextAsync(string text)
         {

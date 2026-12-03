@@ -695,6 +695,42 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Connections_export_without_secrets_and_import_into_another_machine()
+    {
+        await using var source = await TestEnvironment.CreateAsync(orderRows: 1);
+        var file = Path.Combine(source.Directory, "dataui-connections.json");
+        var server = new ConnectionProfile
+        {
+            Name = "Reporting", Folder = "Cloud", Platform = DatabasePlatformKind.PostgreSql, Authentication = AuthenticationKind.Password,
+            Host = "pg.example.test", Username = "reader",
+        };
+        var (sourceWindow, sourceModel) = await ShowMainWindowAsync(source, new FakeDialogService { SavePath = file }, server);
+        await source.Secrets.SetAsync(Core.Storage.SecretKeys.Password(server.Id), "not-a-real-password");
+
+        await sourceModel.ExportConnectionsCommand.ExecuteAsync(null);
+        sourceWindow.Close();
+        sourceModel.StatusText.Should().Be($"Exported 2 connections to {file}. Passwords are not included.");
+        (await File.ReadAllTextAsync(file)).Should().Contain("\"format\": \"dataui-connections\"").And.Contain("pg.example.test").And.NotContain("not-a-real-password");
+
+        await using var target = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await CreateServicesAsync(target);
+        var viewModel = new MainWindowViewModel(services, new FakeDialogService { OpenPath = file });
+        await viewModel.InitialiseAsync();
+        viewModel.Explorer.Connections.Should().BeEmpty();
+
+        await viewModel.ImportConnectionsCommand.ExecuteAsync(null);
+        await viewModel.ImportConnectionsCommand.ExecuteAsync(null);
+
+        viewModel.Explorer.Connections.Select(profile => profile.Name).Should().BeEquivalentTo(["Sample", "Reporting"]);
+        viewModel.Explorer.Connections.Single(profile => profile.Name == "Reporting").Should().Be(server);
+        viewModel.StatusText.Should().Be("Imported 2 connections (0 new, 2 updated). Passwords are asked for on first use.", "importing again updates rather than duplicates");
+
+        await File.WriteAllTextAsync(file, "{\"something\": \"else\"}");
+        await viewModel.ImportConnectionsCommand.ExecuteAsync(null);
+        viewModel.StatusText.Should().Be("Could not import dataui-connections.json: This is not a DataUi connections file.");
+    }
+
+    [AvaloniaFact]
     public async Task Restore_is_offered_on_server_connections_but_not_SQLite()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
@@ -891,14 +927,17 @@ public sealed class MainWindowTests
 
         public Task<bool> ShowExportAsync(ExportDialogViewModel options) => Task.FromResult(ShowExport(options));
 
-        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
-            Task.FromResult<string?>(null);
+        public string? SavePath { get; set; }
+
+        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) => Task.FromResult(SavePath);
 
         public Func<RestoreDialogViewModel, bool> ShowRestore { get; set; } = _ => false;
 
         public Task<bool> ShowRestoreAsync(RestoreDialogViewModel restore) => Task.FromResult(ShowRestore(restore));
 
-        public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) => Task.FromResult<string?>(null);
+        public string? OpenPath { get; set; }
+
+        public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) => Task.FromResult(OpenPath);
 
         public Task CopyTextAsync(string text)
         {

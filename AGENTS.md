@@ -48,6 +48,7 @@ Run `/catch-up` (Claude Code; defined in `.claude/commands/catch-up.md`), or rea
 | `questions/` | Open questions for the owner; answered ones become decisions. |
 | `memory/` | Machine-portable continuity: `project-state.md` and the dated `session-log.md`. |
 | `docs/` | Developer documentation: building, running, testing, packaging. |
+| `packaging/` | Release packaging: `package.sh` builds the Linux and Windows packages that `.github/workflows/release.yml` publishes on a `v*` tag; per-platform install scripts. |
 | `tmp/` | Gitignored scratch (logs, query output, experiments). Never committed. |
 
 ## Build, run, test

@@ -25,3 +25,4 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0016 | [Custom drawn results grid](./0016-custom-results-grid.md) | Accepted |
 | 0017 | [Syntax help from the vendors' own documentation](./0017-syntax-help-panel.md) | Accepted |
 | 0018 | [Relationship diagram](./0018-relationship-diagram.md) | Accepted |
+| 0019 | [Distribution: GitHub Releases with self-contained packages](./0019-distribution.md) | Accepted |
