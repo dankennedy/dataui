@@ -48,14 +48,13 @@ dates.
 
 ## Branches
 
-- `main`: everything through columnar storage and the benchmark harness.
-- `fix/azure-sql-database-list`: Azure SQL connected to master listed only master; pushed, awaiting
-  merge. After merging, **Refresh** the connection in the explorer, because the old list is cached.
-- `feat/custom-results-grid`: the custom grid; pushed, awaiting merge.
+- `main`: everything through the custom results grid and the Azure SQL database-list fix (merged
+  2026-12-03). After the merge, **Refresh** an Azure SQL connection in the explorer once, because
+  the old database list is cached.
 
 ## Next
 
-1. Owner: merge both branches; try the grid in the real window.
+1. Owner: try the grid in the real window and refresh the Azure SQL connection.
 2. Phase 2: statement splitter, run statement under caret, one command per statement.
 
 ## Environment notes
