@@ -45,6 +45,31 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
         WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'P', 'FN', 'IF', 'TF')
         """;
 
+    protected override string PrimaryKeysSql =>
+        """
+        SELECT s.name, t.name, c.name
+        FROM sys.indexes AS i
+        JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+        JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        JOIN sys.tables AS t ON t.object_id = i.object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        WHERE i.is_primary_key = 1 AND t.is_ms_shipped = 0
+        """;
+
+    protected override string ForeignKeysSql =>
+        """
+        SELECT fk.name, ps.name, pt.name, pc.name, rs.name, rt.name, rc.name, fkc.constraint_column_id
+        FROM sys.foreign_keys AS fk
+        JOIN sys.foreign_key_columns AS fkc ON fkc.constraint_object_id = fk.object_id
+        JOIN sys.tables AS pt ON pt.object_id = fkc.parent_object_id
+        JOIN sys.schemas AS ps ON ps.schema_id = pt.schema_id
+        JOIN sys.columns AS pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+        JOIN sys.tables AS rt ON rt.object_id = fkc.referenced_object_id
+        JOIN sys.schemas AS rs ON rs.schema_id = rt.schema_id
+        JOIN sys.columns AS rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+        WHERE pt.is_ms_shipped = 0
+        """;
+
     protected override string ColumnsSql =>
         """
         SELECT s.name, o.name, c.name,

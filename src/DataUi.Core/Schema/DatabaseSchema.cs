@@ -11,13 +11,35 @@ public enum SchemaObjectKind
     TableFunction = 5,
 }
 
-public sealed record SchemaColumn(string Name, string DataType, bool IsNullable, int Ordinal);
+public sealed record SchemaColumn(string Name, string DataType, bool IsNullable, int Ordinal)
+{
+    public bool IsPrimaryKey { get; init; }
+}
+
+/// <summary>
+/// A foreign key from one table's columns to another's, declared in the database or, when
+/// <see cref="IsInferred"/>, guessed from column names (see <see cref="RelationshipInference"/>).
+/// Columns pair up by position. Schemas are null on platforms without schemas.
+/// </summary>
+public sealed record SchemaRelationship(
+    string Name,
+    string? FromSchema,
+    string FromTable,
+    IReadOnlyList<string> FromColumns,
+    string? ToSchema,
+    string ToTable,
+    IReadOnlyList<string> ToColumns,
+    bool IsInferred = false);
 
 /// <summary>A table, view or routine. <see cref="Schema"/> is null on platforms without schemas.</summary>
 public sealed record SchemaObject(string? Schema, string Name, SchemaObjectKind Kind, IReadOnlyList<SchemaColumn> Columns);
 
 /// <summary>Introspection result for one database, as loaded from the server or the local cache.</summary>
-public sealed record DatabaseSchema(string Database, IReadOnlyList<SchemaObject> Objects, DateTimeOffset LoadedAt);
+public sealed record DatabaseSchema(string Database, IReadOnlyList<SchemaObject> Objects, DateTimeOffset LoadedAt)
+{
+    /// <summary>Declared foreign keys.</summary>
+    public IReadOnlyList<SchemaRelationship> Relationships { get; init; } = [];
+}
 
 /// <summary>The databases visible on a connection, as loaded from the server or the local cache.</summary>
 /// <param name="Warning">Why the list may be incomplete, for this load only; not cached.</param>

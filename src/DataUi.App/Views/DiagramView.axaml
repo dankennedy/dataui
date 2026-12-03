@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             xmlns:views="using:DataUi.App.Views"
+             x:Class="DataUi.App.Views.DiagramView"
+             x:DataType="vm:DiagramDocumentViewModel">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="4,3"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <AutoCompleteBox x:Name="TableSearch" Width="300" Watermark="Find a table to add…"
+                         ItemsSource="{Binding TableNames}" FilterMode="Contains" MinimumPrefixLength="1" />
+        <ComboBox x:Name="DisplayPicker" MinWidth="150" ToolTip.Tip="What each table shows"
+                  ItemsSource="{x:Static vm:DiagramDisplayOption.All}" SelectedItem="{Binding SelectedDisplay, Mode=TwoWay}">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="vm:DiagramDisplayOption">
+              <TextBlock Text="{Binding Label}" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <CheckBox Content="Inferred" IsChecked="{Binding ShowInferred}"
+                  ToolTip.Tip="Show relationships guessed from column names (dashed)" />
+        <Button Content="Auto arrange" Command="{Binding AutoArrangeCommand}" ToolTip.Tip="Lay out every table so all are visible" />
+        <Button Content="Fit" Command="{Binding FitCommand}" ToolTip.Tip="Fit the diagram to the window" />
+        <Button Content="Copy image" Command="{Binding CopyImageCommand}" ToolTip.Tip="Copy the whole diagram to the clipboard as an image" />
+        <Button Content="Save image…" Command="{Binding SaveImageCommand}" ToolTip.Tip="Save the whole diagram as a PNG and copy its path" />
+        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Opacity="0.7" Margin="6,0,0,0" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+    </Border>
+    <views:RelationshipDiagram x:Name="Canvas" />
+  </DockPanel>
+</UserControl>

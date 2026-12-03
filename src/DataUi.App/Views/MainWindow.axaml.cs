@@ -60,11 +60,40 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private GridLength? outputHeight;
+
+    // Diagrams use the full height; consoles get their output pane (at its last size) back.
+    private void ShowOutputFor(DocumentViewModel? document)
+    {
+        var rows = WorkGrid.RowDefinitions;
+        var hasOutput = document?.HasOutput ?? true;
+        if (!hasOutput && rows[2].Height.Value > 0)
+        {
+            outputHeight = rows[2].Height;
+            rows[2].Height = new GridLength(0);
+            rows[1].Height = new GridLength(0);
+        }
+        else if (hasOutput && rows[2].Height.Value == 0)
+        {
+            rows[2].Height = outputHeight ?? new GridLength(2, GridUnitType.Star);
+            rows[1].Height = new GridLength(4);
+        }
+
+        OutputSplitter.IsVisible = hasOutput;
+    }
+
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
         if (DataContext is MainWindowViewModel viewModel)
         {
+            viewModel.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(MainWindowViewModel.SelectedDocument))
+                {
+                    ShowOutputFor(viewModel.SelectedDocument);
+                }
+            };
             _ = viewModel.InitialiseAsync();
         }
     }

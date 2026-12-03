@@ -76,6 +76,30 @@ public sealed class ConnectionEditorTests
 
         public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) => PickFromHistory(search);
 
+        public string? ImageSavePath { get; set; }
+
+        public List<object> Clipboard { get; } = [];
+
+        public Task<string?> PickImageSavePathAsync(string suggestedFileName)
+        {
+            SuggestedImageName = suggestedFileName;
+            return Task.FromResult(ImageSavePath);
+        }
+
+        public string? SuggestedImageName { get; private set; }
+
+        public Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image)
+        {
+            Clipboard.Add(image.PixelSize);
+            return Task.CompletedTask;
+        }
+
+        public Task CopyTextAsync(string text)
+        {
+            Clipboard.Add(text);
+            return Task.CompletedTask;
+        }
+
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 }

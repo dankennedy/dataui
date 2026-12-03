@@ -37,7 +37,7 @@ public sealed record RowLimitOption(string Label, int? Limit)
 /// One query console: its SQL, its connection (fixed for the console's life) and database, its own
 /// database session (decision 0008), and the messages and results of its runs.
 /// </summary>
-public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDisposable
+public sealed partial class QueryDocumentViewModel : DocumentViewModel
 {
     private static readonly TimeSpan StreamInterval = TimeSpan.FromMilliseconds(100);
 
@@ -61,7 +61,9 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
 
     public string Title { get; }
 
-    public string Header => $"{Title} [{Connection.Name}]";
+    public override string Header => $"{Title} [{Connection.Name}]";
+
+    public override bool HasOutput => true;
 
     public ConnectionProfile Connection { get; }
 
@@ -263,7 +265,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         });
     }
 
-    public async ValueTask DisposeAsync()
+    public override async ValueTask DisposeAsync()
     {
         executionCancellation?.Cancel();
         if (session is not null)
@@ -271,6 +273,8 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             await session.DisposeAsync();
             session = null;
         }
+
+        await base.DisposeAsync();
     }
 
     partial void OnSelectedDatabaseChanged(string? value)

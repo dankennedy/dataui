@@ -27,6 +27,9 @@
             <Button Classes="toolbar" ToolTip.Tip="Refresh from the server" Command="{Binding RefreshCommand}">
               <PathIcon Classes="glyph" Data="{StaticResource IconRefresh}" />
             </Button>
+            <Button Classes="toolbar" ToolTip.Tip="Explore table relationships" Command="{Binding OpenRelationshipsCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconDiagram}" />
+            </Button>
             <Button Classes="toolbar" ToolTip.Tip="Open a console on the selection" Command="{Binding OpenConsoleCommand}">
               <PathIcon Classes="glyph" Data="{StaticResource IconConsole}" />
             </Button>
@@ -39,6 +42,7 @@
             <ContextMenu>
               <MenuItem Header="Open console" Command="{Binding OpenConsoleCommand}" />
               <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" />
+              <MenuItem Header="Show relationships" Command="{Binding OpenRelationshipsCommand}" />
               <Separator />
               <MenuItem Header="New connection…" Command="{Binding NewConnectionCommand}" />
               <MenuItem Header="Edit connection…" Command="{Binding EditConnectionCommand}" />
@@ -79,10 +83,10 @@
                       ItemsSource="{Binding Documents}"
                       SelectedItem="{Binding SelectedDocument, Mode=TwoWay}">
               <TabStrip.ItemTemplate>
-                <DataTemplate DataType="vm:QueryDocumentViewModel">
+                <DataTemplate DataType="vm:DocumentViewModel">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
-                    <Button Classes="toolbar" Padding="2" ToolTip.Tip="Close console"
+                    <Button Classes="toolbar" Padding="2" ToolTip.Tip="Close tab"
                             Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).CloseConsoleCommand}"
                             CommandParameter="{Binding}">
                       <TextBlock Text="×" FontSize="12" />
@@ -102,6 +106,9 @@
                 <DataTemplate DataType="vm:QueryDocumentViewModel">
                   <views:QueryEditorView />
                 </DataTemplate>
+                <DataTemplate DataType="vm:DiagramDocumentViewModel">
+                  <views:DiagramView />
+                </DataTemplate>
               </ContentControl.DataTemplates>
             </ContentControl>
             <TextBlock IsVisible="{Binding SelectedDocument, Converter={x:Static ObjectConverters.IsNull}}"
@@ -110,7 +117,7 @@
           </Panel>
         </DockPanel>
 
-        <GridSplitter Grid.Row="1" ResizeDirection="Rows" />
+        <GridSplitter Grid.Row="1" x:Name="OutputSplitter" ResizeDirection="Rows" />
 
         <ContentControl Grid.Row="2" Content="{Binding SelectedDocument}">
           <ContentControl.DataTemplates>

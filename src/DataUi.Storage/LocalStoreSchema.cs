@@ -67,6 +67,29 @@ internal static class LocalStoreSchema
 
         CREATE INDEX IF NOT EXISTS ix_query_history_connection ON query_history (connection_id, id);
         """,
+
+        // Keys and relationships (2026-12-03). Cached schemas lack them, so they are dropped and
+        // re-read from the server when next expanded.
+        """
+        ALTER TABLE cached_column ADD COLUMN is_primary_key INTEGER NOT NULL DEFAULT 0;
+
+        CREATE TABLE IF NOT EXISTS cached_relationship (
+            connection_id TEXT NOT NULL,
+            database TEXT NOT NULL,
+            name TEXT NOT NULL,
+            from_schema TEXT NOT NULL,
+            from_table TEXT NOT NULL,
+            from_columns_json TEXT NOT NULL,
+            to_schema TEXT NOT NULL,
+            to_table TEXT NOT NULL,
+            to_columns_json TEXT NOT NULL,
+            PRIMARY KEY (connection_id, database, from_schema, from_table, name)
+        ) WITHOUT ROWID;
+
+        DELETE FROM cached_column;
+        DELETE FROM cached_object;
+        DELETE FROM cached_schema;
+        """,
     ];
 
     public static async Task UpgradeAsync(string connectionString, CancellationToken cancellationToken)
