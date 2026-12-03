@@ -3,7 +3,7 @@
 Machine-portable state of play for humans and agents. Update whenever it changes; use absolute
 dates.
 
-**Last updated:** 2026-12-02
+**Last updated:** 2026-12-03
 
 ## ▶ Start here
 
@@ -23,17 +23,28 @@ dates.
   - Connections live in a local SQLite store, optionally in nested folders; passwords are in the
     OS secure store. The dialog shows the port, filled with the platform default.
   - The explorer loads lazily from a local introspection cache.
-  - Each console keeps its own session and has connection, database and row-limit pickers (500
-    by default, up to All).
+  - Each console is fixed to one connection, keeps its own session, and has database and row-limit
+    pickers (500 by default, up to All). Platform logos per connection; app icon.
+  - Per-dialect syntax highlighting; F1 docks the official documentation page for the keyword at
+    the caret (decision 0017, confirmed working by the owner on 2026-12-03).
+  - Schema-aware completion from the cached schema: schemas after FROM/JOIN, objects after
+    `schema.`, columns after `table.`/`alias.`; Ctrl+Space.
+  - Double-clicking a view or routine opens its definition in a console. DDL run in a console
+    refreshes the explorer and cache; refreshes keep expanded nodes open.
+  - Cancel (button or Ctrl+C) stops the server at once. SQL Server runs on SqlClient's synchronous
+    path because its async cancel waits for a batch streaming NOWAIT messages to end
+    (dotnet/SqlClient#2536). SQL Server errors arrive as messages while a batch runs.
   - Results stream into the grid as they arrive, at every size (decision 0011).
   - Alt+X runs the highlighted text (decision 0012).
   - Fira Code is bundled for code.
-  - Every run is recorded in the query history.
+  - Every run is recorded in the query history when it starts and updated when it ends; history
+    older than six months is trimmed at startup. Ctrl+H searches it (same dialect only) and
+    inserts the chosen SQL at the caret.
   - Results are stored by column, unboxed (decision 0015): 444 bytes per row for 100k x 20 mixed
     columns, down from 952.
   - The results grid is a custom drawn control (decision 0016): selection, keyboard, copy as TSV,
     column resize and auto-fit. Paging 100k rows: median 5.4 ms, p95 12.6 ms.
-- **Verified:** 32 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
+- **Verified:** 101 unit/SQLite/headless UI tests; 24 integration tests against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
   2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
 - **Not yet verified:** the custom grid in a real window (only headless); Option+X on macOS; startup
@@ -43,13 +54,12 @@ dates.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
     run alone.
   - A result that hits the limit still drains its remaining rows.
-  - There is no query history viewer yet.
 - **Grid gaps:** no column reorder, sort, filter, value viewer, export, or screen-reader support.
 
 ## Branches
 
-- `main`: everything through the custom results grid, consoles fixed to one connection, and SQL
-  Server database lists read from `master` (merged 2026-12-03).
+- `main`: everything to date, including completion, F1 help, history search and the cancel fixes
+  (merged 2026-12-03). No open feature branches.
 
 ## Next
 

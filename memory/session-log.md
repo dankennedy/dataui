@@ -6,6 +6,46 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-03: Editor features, cancel fixes, history, completion, F1 help
+
+- **Merged to main** on the owner's instruction:
+  - consoles fixed to their connection;
+  - platform logos and the app icon;
+  - definitions on double-click;
+  - per-dialect highlighting;
+  - MySQL zero dates;
+  - six-month history trim;
+  - refresh after DDL;
+  - Ctrl+H history search, same dialect only;
+  - history recorded at start;
+  - Messages Clear;
+  - F1 syntax help (decision 0017);
+  - schema-aware completion.
+- **Cancel:**
+  - Cancel ran SqlClient's cancel on the UI thread and froze the window; it now runs in the
+    background, and Ctrl+C cancels.
+  - SqlClient's async path cannot cancel a batch that streams `RAISERROR ... WITH NOWAIT`: the
+    cancel call blocks until the batch ends (dotnet/SqlClient#2536, unfixed in 8.0.0). SQL Server
+    now runs on the synchronous path, where `Cancel()` stops the server at once. Probe results:
+    async cancel and connection close both waited for the batch to end; `KILL` works but needs
+    permission.
+  - SQLite needed `sqlite3_interrupt`.
+- **Messages:** SQL Server holds back `PRINT` and `RAISERROR` without `WITH NOWAIT` until the
+  batch ends (measured; the same as SSMS). Errors (severity 11 to 16) now arrive as messages, so
+  `WITH NOWAIT` errors show live.
+- **Help indexes:** built by `tools/help-index/build_help_index.py` from vendor indexes. MySQL comes
+  from `mysql.help_topic` in a container because dev.mysql.com blocks scripted downloads.
+- **Table functions:** a new `SchemaObjectKind.TableFunction` (SQL Server IF/TF, PostgreSQL
+  set-returning). Existing caches need a Refresh to pick it up.
+- **Tests:** 101 app tests and 24 integration tests green.
+- **Next:**
+  - The Azure SQL database list (owner to Refresh and report any warning node).
+  - Phase 2 statement splitting.
+- **Environment:**
+  - The auto-mode classifier blocks reading the running process list and `query_history` directly.
+  - The default `gh` login on the development machine cannot see this repo, so merges are local `--no-ff` merges
+    pushed to `main`.
+
 ## 2026-12-02 (late night): Custom results grid; Azure SQL database list fix
 
 - **Merged** `perf/columnar-results` on the owner's instruction.
