@@ -37,9 +37,73 @@ public sealed class RelationshipDiagram : Control
         Focusable = true;
         DataContextChanged += (_, _) => Attach(DataContext as DiagramDocumentViewModel);
         ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+
+        // Touchpad and touch-screen pinch; Scale is relative to where the pinch began.
+        GestureRecognizers.Add(new PinchGestureRecognizer());
+        Pinch += (_, e) =>
+        {
+            pinchStartZoom ??= zoom;
+            ZoomTo(pinchStartZoom.Value * e.Scale, e.ScaleOrigin);
+            e.Handled = true;
+        };
+        PinchEnded += (_, _) => pinchStartZoom = null;
     }
 
+    public const double MinimumZoom = 0.2;
+    public const double MaximumZoom = 3;
+    private const double ZoomStep = 1.25;
+    private double? pinchStartZoom;
+
     public double Zoom => zoom;
+
+    /// <summary>Raised when the zoom changes, so the toolbar can show it.</summary>
+    public event EventHandler? ZoomChanged;
+
+    /// <summary>Zooms in or out by a factor, keeping <paramref name="anchor"/> (default: the centre) still.</summary>
+    public void ZoomBy(double factor, Point? anchor = null) => ZoomTo(zoom * factor, anchor);
+
+    public void ZoomIn() => ZoomBy(ZoomStep);
+
+    public void ZoomOut() => ZoomBy(1 / ZoomStep);
+
+    /// <summary>Back to actual size, about the centre.</summary>
+    public void ResetZoom() => ZoomTo(1);
+
+    private void ZoomTo(double level, Point? anchor = null)
+    {
+        var point = anchor ?? new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var before = ToDiagram(point);
+        zoom = Math.Clamp(level, MinimumZoom, MaximumZoom);
+        pan = new Vector(point.X - (before.X * zoom), point.Y - (before.Y * zoom));
+        InvalidateVisual();
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Ctrl+= or Ctrl++ zooms in, Ctrl+- out, Ctrl+0 back to actual size, as in browsers.
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyModifiers != KeyModifiers.Control)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.OemPlus or Key.Add:
+                ZoomIn();
+                e.Handled = true;
+                break;
+            case Key.OemMinus or Key.Subtract:
+                ZoomOut();
+                e.Handled = true;
+                break;
+            case Key.D0 or Key.NumPad0:
+                ResetZoom();
+                e.Handled = true;
+                break;
+        }
+    }
 
     /// <summary>Fits the whole diagram in the control, never enlarging past actual size.</summary>
     public void FitToView()
@@ -49,11 +113,12 @@ public sealed class RelationshipDiagram : Control
             return;
         }
 
-        zoom = Math.Clamp(Math.Min((Bounds.Width - 40) / content.Width, (Bounds.Height - 40) / content.Height), 0.2, 1);
+        zoom = Math.Clamp(Math.Min((Bounds.Width - 40) / content.Width, (Bounds.Height - 40) / content.Height), MinimumZoom, 1);
         pan = new Vector(
             ((Bounds.Width - (content.Width * zoom)) / 2) - (content.X * zoom),
             ((Bounds.Height - (content.Height * zoom)) / 2) - (content.Y * zoom));
         InvalidateVisual();
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>The whole diagram at actual size, for the clipboard or a file; null when it is empty.</summary>
@@ -166,10 +231,7 @@ public sealed class RelationshipDiagram : Control
         base.OnPointerWheelChanged(e);
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
-            var anchor = e.GetPosition(this);
-            var before = ToDiagram(anchor);
-            zoom = Math.Clamp(zoom * Math.Pow(1.15, e.Delta.Y), 0.2, 3);
-            pan = new Vector(anchor.X - (before.X * zoom), anchor.Y - (before.Y * zoom));
+            ZoomBy(Math.Pow(1.15, e.Delta.Y), e.GetPosition(this));
         }
         else
         {
