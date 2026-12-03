@@ -59,6 +59,21 @@
   in amber.
 - Code font: bundled Fira Code in the editor, result cells and messages.
 
+## Results grid (implemented 2026-12-02, decision 0016)
+
+- Frozen header row and row numbers; scroll bars always shown; mouse wheel scrolls 3 rows, with
+  Shift held it scrolls sideways.
+- Numbers right-aligned; `<null>` dimmed; one line per value (`↵` marks line breaks, `…` marks
+  trimmed text).
+- Columns fit the header and the first 200 rows (max 480 px). Drag a header edge to resize, and
+  double-click the edge to fit the visible rows.
+- Selection: click a cell, row number or column header; Shift+click or drag extends; the corner
+  selects all. Keys: arrows, Page Up/Down, Home/End; Ctrl/Cmd jumps to the edge; Shift extends;
+  Ctrl/Cmd+A selects all.
+- Ctrl/Cmd+C copies tab-separated text; Ctrl/Cmd+Shift+C includes headers. The right-click menu
+  has Copy, Copy with headers and Select all.
+- Not yet: column reorder, sort, filter, value viewer, export.
+
 ## Proposed next
 
 - Transaction mode on the console toolbar; schema picker for SQL Server.

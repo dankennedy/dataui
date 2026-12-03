@@ -1,13 +1,12 @@
 using System.Globalization;
-using DataUi.App.ViewModels;
 using DataUi.Core.Results;
 
 namespace DataUi.Benchmarks;
 
 /// <summary>
 /// Retained managed memory for one loaded result (what stays on the heap while a result tab is
-/// open), for the original row arrays and the columnar result, with and without a grid row handle
-/// for every row (the worst case: every row has been scrolled past).
+/// open), for the original row arrays and the columnar result. The grid adds nothing per row: it
+/// reads values on demand.
 /// </summary>
 public static class MemoryMeasurement
 {
@@ -20,18 +19,6 @@ public static class MemoryMeasurement
         Console.WriteLine("|---|---:|---:|");
         Report("Row arrays (before)", rows, () => RowArrayStore.Load(source));
         Report("Columnar", rows, () => LoadColumnar(source));
-        Report("Columnar + a grid handle per row", rows, () =>
-        {
-            var result = LoadColumnar(source);
-            var collection = new ResultRowCollection(result);
-            collection.Refresh();
-            for (var row = 0; row < collection.Count; row++)
-            {
-                _ = collection[row];
-            }
-
-            return collection;
-        });
     }
 
     internal static ResultSet LoadColumnar(SyntheticResult source)

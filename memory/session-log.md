@@ -6,6 +6,24 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-02 (late night): Custom results grid; Azure SQL database list fix
+
+- **Merged** `perf/columnar-results` on the owner's instruction.
+- **Owner report:** Entra sign-in works. But connected to Azure SQL without a database, only
+  `master` was listed. Cause: `HAS_DBACCESS` run from master on Azure SQL Database (engine edition
+  5) does not report the user databases. Fixed on `fix/azure-sql-database-list` (no filter on edition
+  5). The cached list needs a Refresh. Not testable in containers, which are edition 3.
+- **Custom grid (decision 0016, supersedes 0004):** `ResultGrid` draws visible cells only and the
+  DataGrid package is gone. The first version shaped every cell with FormattedText: p95 49 ms from
+  about 1.7 MB allocated per page and full GCs. `MonospaceTextRenderer` draws pre-mapped glyph runs
+  instead (shaped fallback for glyphs the font lacks): median 5.4 ms, p95 12.6 ms.
+- **Harness fix:** the grid measurement captured a full-window bitmap every frame (large object
+  heap, spurious gen2 GCs). It now ticks the headless renderer instead and reports GC counts and
+  allocation per page.
+- **Tests:** 32 + 16 green; new grid tests cover streaming, shift-click range copy, TSV quoting,
+  keyboard selection, header-edge resize and the font fallback.
+- **Next:** owner merges both branches and tries the grid for real; phase 2.
+
 ## 2026-12-02 (night): Measured, then columnar results; grid gate failed
 
 - **AOT:** not pursued. A trimmed publish shows about 85 trim warnings from Microsoft.Data.SqlClient

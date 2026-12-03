@@ -31,35 +31,32 @@ dates.
   - Every run is recorded in the query history.
   - Results are stored by column, unboxed (decision 0015): 444 bytes per row for 100k x 20 mixed
     columns, down from 952.
-- **Verified:** 27 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
-  PostgreSQL 17 and MySQL 8.4 containers, including the Entra path for PostgreSQL and MySQL with a
-  fake token (token sent as the password, over TLS).
-- **Measured:** `benchmarks/DataUi.Benchmarks` (docs/development.md). The grid benchmark gate
-  **failed**: paging p95 is 38 ms against a 33 ms ceiling, mostly DataGrid row and cell layout
-  (decision 0004).
-- **Not yet verified:** real Entra sign-in on any platform (needs Azure databases, by hand); the
-  desktop app has not been launched interactively by an agent (only headless renders); Option+X on
-  macOS; startup time.
+  - The results grid is a custom drawn control (decision 0016): selection, keyboard, copy as TSV,
+    column resize and auto-fit. Paging 100k rows: median 5.4 ms, p95 12.6 ms.
+- **Verified:** 32 unit/SQLite/headless UI tests; 16 integration tests against SQL Server 2022,
+  PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
+  2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
+- **Not yet verified:** the custom grid in a real window (only headless); Option+X on macOS; startup
+  time.
 - **Known limits until phase 2 splits statements:**
   - A multi-statement run is one batch.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
     run alone.
   - A result that hits the limit still drains its remaining rows.
   - There is no query history viewer yet.
+- **Grid gaps:** no column reorder, sort, filter, value viewer, export, or screen-reader support.
 
 ## Branches
 
-- `main`: everything through Entra for PostgreSQL/MySQL.
-- `perf/columnar-results`: columnar storage, benchmark harness, grid gate result; pushed, awaiting
-  the owner's merge.
+- `main`: everything through columnar storage and the benchmark harness.
+- `fix/azure-sql-database-list`: Azure SQL connected to master listed only master; pushed, awaiting
+  merge. After merging, **Refresh** the connection in the explorer, because the old list is cached.
+- `feat/custom-results-grid`: the custom grid; pushed, awaiting merge.
 
 ## Next
 
-1. Owner: merge `perf/columnar-results`; decide on the custom drawn grid (decision 0004 fallback).
-2. Owner: try Entra interactive and Azure CLI against real Azure SQL, Azure Database for PostgreSQL
-   and Azure Database for MySQL.
-3. Custom grid if approved, then phase 2: statement splitter, run statement under caret, one command
-   per statement.
+1. Owner: merge both branches; try the grid in the real window.
+2. Phase 2: statement splitter, run statement under caret, one command per statement.
 
 ## Environment notes
 

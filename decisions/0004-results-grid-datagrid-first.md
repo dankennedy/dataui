@@ -1,6 +1,6 @@
 # 0004: Results grid: DataGrid first, benchmark gate
 
-- **Status:** Accepted
+- **Status:** Superseded by [0016](./0016-custom-results-grid.md) on 2026-12-02
 - **Date:** 2026-12-02
 
 ## Context

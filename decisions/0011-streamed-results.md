@@ -9,9 +9,8 @@
   the server describes its columns and tells the caller, so its tab appears (and the first result
   is selected) before any rows arrive.
 - The reader thread publishes rows in batches of 500, or every 50 ms when rows trickle in.
-- The console copies newly published rows into the grid's collection on a 100 ms UI timer, raising
-  one change notification per batch. Avalonia's DataGrid accepts these multi-row appends
-  (`StreamingGridTests`).
+- On a 100 ms UI timer, the console updates each result tab's row count to what the reader has
+  published. Since decision 0016 the grid repaints only when new rows land in the visible area.
 - Tab headers show live counts: `Result 1 (1,500…)` while fetching, `(500+)` when the limit cut it
   short, `(1,500)` when complete. Rows fetched before a cancel or error are kept.
 
