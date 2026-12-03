@@ -30,10 +30,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public ExplorerViewModel Explorer { get; }
 
-    public ObservableCollection<QueryDocumentViewModel> Documents { get; } = [];
+    public ObservableCollection<DocumentViewModel> Documents { get; } = [];
 
     [ObservableProperty]
-    public partial QueryDocumentViewModel? SelectedDocument { get; set; }
+    [NotifyPropertyChangedFor(nameof(SelectedConsole))]
+    public partial DocumentViewModel? SelectedDocument { get; set; }
+
+    /// <summary>The selected tab when it is a console.</summary>
+    public QueryDocumentViewModel? SelectedConsole => SelectedDocument as QueryDocumentViewModel;
 
     [ObservableProperty]
     public partial string StatusText { get; private set; } = "Ready";
@@ -102,7 +106,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task CloseConsoleAsync(QueryDocumentViewModel? document)
+    private async Task CloseConsoleAsync(DocumentViewModel? document)
     {
         if (document is null)
         {
@@ -110,7 +114,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         var index = Documents.IndexOf(document);
-        document.SchemaChanged -= OnSchemaChanged;
+        if (document is QueryDocumentViewModel console)
+        {
+            console.SchemaChanged -= OnSchemaChanged;
+        }
+
         Documents.Remove(document);
         await document.DisposeAsync();
         if (Documents.Count > 0 && (SelectedDocument is null || SelectedDocument == document))
@@ -165,11 +173,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
         StatusText = $"Deleted connection {selected.Name}.";
     }
 
+    /// <summary>Opens a relationship diagram on the selected database, starting from the selected table if one is.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelectedDatabase))]
+    private void OpenRelationships()
+    {
+        if (Explorer.SelectedNode is not { Profile: { } selected, Database: { } database } node
+            || Explorer.Connections.FirstOrDefault(profile => profile.Id == selected.Id) is not { } profile)
+        {
+            return;
+        }
+
+        var start = node is ObjectNodeViewModel { SchemaObject.Kind: Core.Schema.SchemaObjectKind.Table or Core.Schema.SchemaObjectKind.View } table
+            ? DiagramDocumentViewModel.NameOf(table.SchemaObject)
+            : null;
+        var diagram = new DiagramDocumentViewModel(services, dialogs, profile, database, start);
+        Documents.Add(diagram);
+        SelectedDocument = diagram;
+    }
+
+    private bool HasSelectedDatabase() => Explorer.SelectedNode is { Profile: not null, Database: not null };
+
     /// <summary>Searches query history and inserts the chosen SQL into the current console (Ctrl+H).</summary>
     [RelayCommand]
     private async Task ShowHistoryAsync()
     {
-        if (SelectedDocument is not { } document)
+        if (SelectedConsole is not { } document)
         {
             StatusText = "Open a console to insert a query from history.";
             return;
@@ -239,7 +267,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                     await Task.Run(() => services.Schema.GetDatabasesAsync(profile, refresh: true, CancellationToken.None));
                 }
 
-                foreach (var document in Documents.Where(document => document.Connection.Id == profile.Id))
+                foreach (var document in Documents.OfType<QueryDocumentViewModel>().Where(document => document.Connection.Id == profile.Id))
                 {
                     await document.ReloadDatabasesAsync();
                 }
@@ -264,5 +292,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         EditConnectionCommand.NotifyCanExecuteChanged();
         DeleteConnectionCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
+        OpenRelationshipsCommand.NotifyCanExecuteChanged();
     }
 }

@@ -24,3 +24,4 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0015 | [Columnar result storage](./0015-columnar-result-storage.md) | Accepted |
 | 0016 | [Custom drawn results grid](./0016-custom-results-grid.md) | Accepted |
 | 0017 | [Syntax help from the vendors' own documentation](./0017-syntax-help-panel.md) | Accepted |
+| 0018 | [Relationship diagram](./0018-relationship-diagram.md) | Accepted |

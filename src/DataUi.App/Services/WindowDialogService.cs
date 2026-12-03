@@ -1,4 +1,6 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using DataUi.App.ViewModels;
 using DataUi.App.Views;
@@ -17,6 +19,41 @@ public sealed class WindowDialogService(Func<Window?> owner) : IDialogService
 
     public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) =>
         OnUiThread(window => new HistoryWindow { DataContext = search }.ShowDialog<string?>(window));
+
+    public Task<string?> PickImageSavePathAsync(string suggestedFileName) =>
+        OnUiThread(async window =>
+        {
+            var file = await window.StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+            {
+                Title = "Save diagram image",
+                SuggestedFileName = suggestedFileName,
+                DefaultExtension = "png",
+                FileTypeChoices = [new Avalonia.Platform.Storage.FilePickerFileType("PNG image") { Patterns = ["*.png"] }],
+            });
+            return file?.TryGetLocalPath();
+        });
+
+    public Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image) =>
+        OnUiThread(async window =>
+        {
+            if (window.Clipboard is { } clipboard)
+            {
+                await clipboard.SetBitmapAsync(image);
+            }
+
+            return true;
+        });
+
+    public Task CopyTextAsync(string text) =>
+        OnUiThread(async window =>
+        {
+            if (window.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(text);
+            }
+
+            return true;
+        });
 
     public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {

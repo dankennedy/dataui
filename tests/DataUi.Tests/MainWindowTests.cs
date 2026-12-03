@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -55,7 +56,7 @@ public sealed class MainWindowTests
         viewModel.OpenConsoleCommand.Execute(null);
         Dispatcher.UIThread.RunJobs();
 
-        viewModel.SelectedDocument!.Header.Should().Be("console_1 [Sample]");
+        viewModel.SelectedConsole!.Header.Should().Be("console_1 [Sample]");
         window.GetVisualDescendants().OfType<ComboBox>().Select(box => box.Name).Should().Equal("DatabasePicker", "RowLimitPicker");
         window.Close();
     }
@@ -103,7 +104,7 @@ public sealed class MainWindowTests
         viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "order_summary");
         await viewModel.OpenDefinitionCommand.ExecuteAsync(null);
 
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         document.Header.Should().Be("order_summary [Sample]");
         document.Document.Text.Should().StartWith("CREATE VIEW order_summary AS SELECT customer_id").And.EndWith(";");
         await document.DatabasesLoaded;
@@ -123,7 +124,7 @@ public sealed class MainWindowTests
 
         viewModel.Explorer.SelectedNode = database;
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         document.ExecuteCommand.Execute("CREATE TABLE widget (widget_id INTEGER PRIMARY KEY)");
 
@@ -156,7 +157,7 @@ public sealed class MainWindowTests
             postgres.Id, "sales", "select * from orders -- another dialect", DateTimeOffset.Now, TimeSpan.Zero, 0, Core.Execution.ExecutionStatus.Succeeded, null));
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
         const string query = "select *\r\nfrom orders\r\nwhere order_id = 1";
@@ -188,7 +189,7 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
         var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
@@ -212,7 +213,7 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
         var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
@@ -255,7 +256,7 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
-        await viewModel.SelectedDocument!.DatabasesLoaded;
+        await viewModel.SelectedConsole!.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
         var view = window.GetVisualDescendants().OfType<QueryEditorView>().Single();
         var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
@@ -292,13 +293,85 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Relationship_diagram_expands_arranges_and_exports_a_table_and_its_referrers()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        await using (var connection = await environment.Connections.OpenAsync(environment.SampleProfile, "main", CancellationToken.None))
+        await using (var create = connection.CreateCommand())
+        {
+            create.CommandText = "CREATE TABLE note (note_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customer (customer_id), body TEXT)";
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var imagePath = Path.Combine(environment.Directory, "diagram.png");
+        var dialogs = new FakeDialogService { ImageSavePath = imagePath };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Any(node => node.Name == "note"));
+        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "customer");
+
+        viewModel.OpenRelationshipsCommand.Execute(null);
+        var diagram = viewModel.SelectedDocument.Should().BeOfType<DiagramDocumentViewModel>().Subject;
+        await diagram.Loaded;
+        Dispatcher.UIThread.RunJobs();
+
+        diagram.Header.Should().Be("main relationships [Sample]");
+        window.FindControl<GridSplitter>("OutputSplitter")!.IsVisible.Should().BeFalse("a diagram uses the full height");
+        var customer = diagram.Nodes.Should().ContainSingle().Subject;
+        customer.Rows.Select(row => row.Text).Should().Equal("customer_id", "name", "email", "referenced by 2 tables");
+        customer.Rows[0].IsPrimaryKey.Should().BeTrue();
+
+        // Click the + on "referenced by" in the drawn canvas.
+        var canvas = window.GetVisualDescendants().OfType<RelationshipDiagram>().Single();
+        var position = diagram.PositionOf(customer.Table);
+        var referencedBy = customer.Rows[^1];
+        var toggleCentre = new Point(
+            20 + position.X + customer.Size.Width - DiagramDocumentViewModel.Padding - (DiagramDocumentViewModel.ToggleSize / 2),
+            20 + position.Y + referencedBy.Top + (DiagramDocumentViewModel.RowHeight / 2));
+        Click(window, canvas.TranslatePoint(toggleCentre, window)!.Value);
+
+        diagram.Nodes.Select(node => node.Table.Name).Should().Equal("customer", "note", "orders");
+        diagram.Edges.Select(edge => (edge.FromTable, edge.IsInferred)).Should().BeEquivalentTo([("orders", true), ("note", false)]);
+
+        diagram.AutoArrangeCommand.Execute(null);
+        diagram.PositionOf(customer.Table).X.Should().BeGreaterThan(diagram.PositionOf(diagram.Graph!.Find(null, "orders")!).X, "referenced tables go to the right");
+        SaveFrame(window, "main-window-relationships.png");
+
+        diagram.SelectedDisplay = DiagramDisplayOption.All[0];
+        diagram.Nodes.Should().OnlyContain(node => node.Rows.Count == 0);
+        diagram.Nodes.Single(node => node.Table.Name == "customer").HasHeaderToggle.Should().BeTrue();
+
+        await diagram.SaveImageCommand.ExecuteAsync(null);
+        File.Exists(imagePath).Should().BeTrue();
+        new FileInfo(imagePath).Length.Should().BeGreaterThan(1_000);
+        dialogs.SuggestedImageName.Should().MatchRegex(@"^main\.\d{8}-\d{6}\.png$");
+        dialogs.Clipboard.Should().Contain(imagePath);
+        await diagram.CopyImageCommand.ExecuteAsync(null);
+        dialogs.Clipboard[^1].Should().BeOfType<PixelSize>().Which.Width.Should().BeGreaterThan(200);
+
+        diagram.ToggleAll(customer.Table);
+        diagram.Nodes.Should().ContainSingle("collapsing removes the tables it added");
+        diagram.AddTable("orders").Should().BeTrue();
+        diagram.Nodes.Select(node => node.Table.Name).Should().Equal("customer", "orders");
+        window.Close();
+    }
+
+    private static void Click(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left, RawInputModifiers.None);
+        window.MouseUp(point, MouseButton.Left, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
     public async Task The_messages_tab_clear_button_removes_every_message()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         document.ExecuteCommand.Execute("select 1");
         await WaitUntil(() => !document.IsExecuting);
@@ -322,7 +395,7 @@ public sealed class MainWindowTests
         viewModel.Explorer.SelectedNode = database;
 
         viewModel.OpenConsoleCommand.Execute(null);
-        var document = viewModel.SelectedDocument!;
+        var document = viewModel.SelectedConsole!;
         await document.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
         document.Connection.Name.Should().Be("Sample");
@@ -451,6 +524,30 @@ public sealed class MainWindowTests
         public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
 
         public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) => PickFromHistory(search);
+
+        public string? ImageSavePath { get; set; }
+
+        public List<object> Clipboard { get; } = [];
+
+        public Task<string?> PickImageSavePathAsync(string suggestedFileName)
+        {
+            SuggestedImageName = suggestedFileName;
+            return Task.FromResult(ImageSavePath);
+        }
+
+        public string? SuggestedImageName { get; private set; }
+
+        public Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image)
+        {
+            Clipboard.Add(image.PixelSize);
+            return Task.CompletedTask;
+        }
+
+        public Task CopyTextAsync(string text)
+        {
+            Clipboard.Add(text);
+            return Task.CompletedTask;
+        }
 
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
