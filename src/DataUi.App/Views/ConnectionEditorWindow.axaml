@@ -3,6 +3,7 @@
         xmlns:vm="using:DataUi.App.ViewModels"
         xmlns:platforms="using:DataUi.Core.Platforms"
         x:Class="DataUi.App.Views.ConnectionEditorWindow"
+        Icon="/Assets/Icon/dataui.ico"
         x:DataType="vm:ConnectionEditorViewModel"
         Title="{Binding Title}"
         Width="560" SizeToContent="Height" CanResize="False"

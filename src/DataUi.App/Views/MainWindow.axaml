@@ -3,6 +3,7 @@
         xmlns:vm="using:DataUi.App.ViewModels"
         xmlns:views="using:DataUi.App.Views"
         x:Class="DataUi.App.Views.MainWindow"
+        Icon="/Assets/Icon/dataui.ico"
         x:DataType="vm:MainWindowViewModel"
         Title="DataUi"
         Width="1400" Height="850" MinWidth="640" MinHeight="400"
