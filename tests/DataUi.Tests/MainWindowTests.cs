@@ -150,7 +150,10 @@ public sealed class MainWindowTests
                 return search.SelectedItem?.Sql;
             },
         };
-        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        var postgres = new ConnectionProfile { Name = "Postgres", Platform = DatabasePlatformKind.PostgreSql, Authentication = AuthenticationKind.Password, Host = "pg01" };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs, postgres);
+        await environment.Store.AddAsync(new Core.Execution.QueryHistoryEntry(
+            postgres.Id, "sales", "select * from orders -- another dialect", DateTimeOffset.Now, TimeSpan.Zero, 0, Core.Execution.ExecutionStatus.Succeeded, null));
         viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
         viewModel.OpenConsoleCommand.Execute(null);
         var document = viewModel.SelectedDocument!;
@@ -172,7 +175,7 @@ public sealed class MainWindowTests
 
         shown!.FromDate.Should().Be(DateTime.Today.AddMonths(-1));
         shown.ToDate.Should().Be(DateTime.Today);
-        shown.Items.Should().ContainSingle("the query ran twice but is listed once, and select 1 does not match")
+        shown.Items.Should().ContainSingle("the query ran twice but is listed once, select 1 does not match, and PostgreSQL history is another dialect")
             .Which.Connection.Should().Be("Sample · main");
         editor.Text.Should().Be("-- before\n" + query + "-- after");
         window.Close();
