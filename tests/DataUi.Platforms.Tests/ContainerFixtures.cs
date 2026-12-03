@@ -199,6 +199,7 @@ public sealed class MySqlFixture : ContainerFixture<MySqlContainer>
                 WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000)
                 SELECT i, CONCAT('note ', i) FROM n;
             CREATE VIEW big_customer AS SELECT customer_id, name FROM customer WHERE balance > 1000;
+            CREATE PROCEDURE say_hello() SELECT 'hello';
             CREATE USER 'entra_user'@'%' IDENTIFIED BY 'fake-entra-token-7f3c9a';
             GRANT SELECT ON sales.* TO 'entra_user'@'%';
             """);

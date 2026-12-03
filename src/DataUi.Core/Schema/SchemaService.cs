@@ -52,6 +52,16 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         return (await connections.OpenAsync(profile, profile.Database, cancellationToken).ConfigureAwait(false), warning);
     }
 
+    /// <summary>Reads the source of a view or routine; never cached, so it is always current.</summary>
+    public async Task<string?> GetDefinitionAsync(
+        ConnectionProfile profile, string database, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var platform = connections.Platforms.Get(profile.Platform);
+        await using var connection = await connections.OpenAsync(profile, database, cancellationToken).ConfigureAwait(false);
+        return await platform.GetDefinitionAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<DatabaseSchema> GetSchemaAsync(
         ConnectionProfile profile, string database, bool refresh, CancellationToken cancellationToken)
     {

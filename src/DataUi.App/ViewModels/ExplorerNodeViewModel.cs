@@ -239,6 +239,11 @@ public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
         ToolTip = schemaObject.Kind.ToString();
     }
 
+    public SchemaObject SchemaObject => schemaObject;
+
+    /// <summary>Views and routines have source that can be opened in a console.</summary>
+    public bool HasDefinition => schemaObject.Kind != SchemaObjectKind.Table;
+
     public override Task RefreshAsync() => Parent!.RefreshAsync();
 
     protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>

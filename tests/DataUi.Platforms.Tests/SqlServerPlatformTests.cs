@@ -8,6 +8,22 @@ namespace DataUi.Platforms.Tests;
 public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFixture<SqlServerFixture>
 {
     [Fact]
+    public async Task Definitions_of_views_and_procedures_are_the_created_text()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        var platform = fixture.Connections.Platforms.Get(fixture.Profile.Platform);
+        await using var connection = await fixture.Connections.OpenAsync(fixture.Profile, "sales", CancellationToken.None);
+
+        var view = await platform.GetDefinitionAsync(connection, new SchemaObject("crm", "big_customer", SchemaObjectKind.View, []), CancellationToken.None);
+        var procedure = await platform.GetDefinitionAsync(connection, new SchemaObject("dbo", "say_hello", SchemaObjectKind.Procedure, []), CancellationToken.None);
+        var missing = await platform.GetDefinitionAsync(connection, new SchemaObject("dbo", "no_such_view", SchemaObjectKind.View, []), CancellationToken.None);
+
+        view.Should().Be("CREATE VIEW crm.big_customer AS SELECT customer_id, name FROM crm.customer WHERE balance > 1000");
+        procedure.Should().Be("CREATE PROCEDURE dbo.say_hello AS PRINT 'hello'");
+        missing.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Lists_accessible_databases()
     {
         Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);

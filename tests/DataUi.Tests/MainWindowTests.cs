@@ -92,6 +92,26 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Double_clicking_a_view_opens_its_definition_in_a_new_console()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 3);
+
+        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "order_summary");
+        await viewModel.OpenDefinitionCommand.ExecuteAsync(null);
+
+        var document = viewModel.SelectedDocument!;
+        document.Header.Should().Be("order_summary [Sample]");
+        document.Document.Text.Should().StartWith("CREATE VIEW order_summary AS SELECT customer_id").And.EndWith(";");
+        await document.DatabasesLoaded;
+        document.SelectedDatabase.Should().Be("main");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
@@ -118,6 +138,15 @@ public sealed class MainWindowTests
         document.SelectedOutputTab.Should().Be(result);
         window.GetVisualDescendants().OfType<ResultGrid>().Single().ColumnCount.Should().Be(4);
         SaveFrame(window, "main-window-results.png");
+
+        // The first character typed after Alt+X must reach the editor.
+        editor.TextArea.Focus();
+        editor.SelectionLength = 0;
+        editor.CaretOffset = editor.Text.Length;
+        window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        window.KeyTextInput(" ");
+        window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
+        editor.Text.Should().Be("select * from orders ");
 
         document.SelectedRowLimit = RowLimitOption.All[^1];
         document.ExecuteCommand.Execute("select * from orders");

@@ -7,6 +7,20 @@ namespace DataUi.Platforms.Tests;
 public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MySqlFixture>
 {
     [Fact]
+    public async Task Definitions_of_views_and_procedures_come_from_show_create()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        var platform = fixture.Connections.Platforms.Get(fixture.Profile.Platform);
+        await using var connection = await fixture.Connections.OpenAsync(fixture.Profile, "sales", CancellationToken.None);
+
+        var view = await platform.GetDefinitionAsync(connection, new SchemaObject(null, "big_customer", SchemaObjectKind.View, []), CancellationToken.None);
+        var procedure = await platform.GetDefinitionAsync(connection, new SchemaObject(null, "say_hello", SchemaObjectKind.Procedure, []), CancellationToken.None);
+
+        view.Should().StartWith("CREATE ").And.Contain("VIEW `big_customer` AS").And.EndWith(";");
+        procedure.Should().StartWith("CREATE ").And.Contain("PROCEDURE `say_hello`()").And.Contain("SELECT 'hello'");
+    }
+
+    [Fact]
     public async Task Lists_databases_and_introspects_tables_views_and_columns()
     {
         Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
@@ -22,6 +36,7 @@ public sealed class MySqlPlatformTests(MySqlFixture fixture) : IClassFixture<MyS
             ((string?)null, "customer", SchemaObjectKind.Table),
             ((string?)null, "orders", SchemaObjectKind.Table),
             ((string?)null, "big_customer", SchemaObjectKind.View),
+            ((string?)null, "say_hello", SchemaObjectKind.Procedure),
         ]);
         objects.Single(item => item.Name == "customer").Columns.Select(column => (column.Name, column.DataType, column.IsNullable)).Should().Equal(
             ("customer_id", "int", false),

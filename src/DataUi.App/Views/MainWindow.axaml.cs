@@ -13,12 +13,22 @@ public sealed partial class MainWindow : Window
         ExplorerTree.DoubleTapped += OnExplorerDoubleTapped;
     }
 
-    // Double-clicking a node below a connection opens a console on it, as in DataGrip; on
-    // connections and folders, double-click keeps its usual expand/collapse meaning.
+    // Double-clicking a node below a connection opens a console on it, as in DataGrip: a view or
+    // routine opens with its source. On connections and folders, double-click keeps its usual
+    // expand/collapse meaning.
     private void OnExplorerDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is MainWindowViewModel viewModel
-            && viewModel.Explorer.SelectedNode is { Kind: not (ExplorerNodeKind.Folder or ExplorerNodeKind.Connection or ExplorerNodeKind.Message) })
+        if (DataContext is not MainWindowViewModel viewModel)
+        {
+            return;
+        }
+
+        if (viewModel.Explorer.SelectedNode is ObjectNodeViewModel { HasDefinition: true })
+        {
+            viewModel.OpenDefinitionCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (viewModel.Explorer.SelectedNode is { Kind: not (ExplorerNodeKind.Folder or ExplorerNodeKind.Connection or ExplorerNodeKind.Message) })
         {
             viewModel.OpenConsoleCommand.Execute(null);
             e.Handled = true;

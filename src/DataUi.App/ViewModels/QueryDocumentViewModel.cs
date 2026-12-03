@@ -34,13 +34,13 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     private CancellationTokenSource? executionCancellation;
     private bool suppressDatabaseChange;
 
-    public QueryDocumentViewModel(string title, AppServices services, ConnectionProfile connection, string? database)
+    public QueryDocumentViewModel(string title, AppServices services, ConnectionProfile connection, string? database, string? text = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         Title = title;
         this.services = services;
         Connection = connection;
-        Document = new TextDocument();
+        Document = new TextDocument(text ?? string.Empty);
         OutputTabs = [Messages];
         SelectedOutputTab = Messages;
         SelectedRowLimit = RowLimitOption.All[0];

@@ -1,6 +1,7 @@
 using System.Data.Common;
 using DataUi.Core.Connections;
 using DataUi.Core.Platforms;
+using DataUi.Core.Schema;
 using Microsoft.Data.Sqlite;
 
 namespace DataUi.Platforms.Sqlite;
@@ -68,6 +69,14 @@ public sealed class SqlitePlatform : DatabasePlatformBase
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        await using var command = CreateCommand(connection, "SELECT sql || ';' FROM sqlite_schema WHERE type = 'view' AND name = @name");
+        AddParameter(command, "@name", schemaObject.Name);
+        return await ReadDefinitionsAsync(command, 0, cancellationToken).ConfigureAwait(false);
     }
 
     public override string DescribeError(Exception exception) =>

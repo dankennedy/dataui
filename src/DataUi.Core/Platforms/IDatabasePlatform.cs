@@ -40,6 +40,13 @@ public interface IDatabasePlatform
     /// <summary>Tables, views and routines (with columns) of the connection's current database.</summary>
     Task<IReadOnlyList<SchemaObject>> GetSchemaObjectsAsync(DbConnection connection, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The source of a view or routine in the connection's current database, as a script that
+    /// recreates it; null when the server will not show it (encrypted, or no permission). Overloaded
+    /// routines return every overload.
+    /// </summary>
+    Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
+
     /// <summary>Routes server messages (PRINT, notices, warnings) to <paramref name="onMessage"/> until disposed.</summary>
     IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage);
 

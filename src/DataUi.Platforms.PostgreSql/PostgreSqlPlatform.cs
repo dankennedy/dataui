@@ -4,6 +4,7 @@ using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Schema;
 using Npgsql;
 
 namespace DataUi.Platforms.PostgreSql;
@@ -97,6 +98,31 @@ public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlat
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        var sql = schemaObject.Kind == SchemaObjectKind.View
+            ? """
+              SELECT CASE c.relkind WHEN 'm' THEN 'CREATE MATERIALIZED VIEW ' ELSE 'CREATE OR REPLACE VIEW ' END
+                     || pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname)
+                     || E' AS\n' || pg_catalog.pg_get_viewdef(c.oid, true)
+              FROM pg_catalog.pg_class AS c
+              JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+              WHERE n.nspname = @schema AND c.relname = @name AND c.relkind IN ('v', 'm')
+              """
+            : """
+              SELECT pg_catalog.pg_get_functiondef(p.oid) || ';'
+              FROM pg_catalog.pg_proc AS p
+              JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
+              WHERE n.nspname = @schema AND p.proname = @name AND p.prokind IN ('f', 'p')
+              ORDER BY p.oid
+              """;
+        await using var command = CreateCommand(connection, sql);
+        AddParameter(command, "schema", schemaObject.Schema ?? "public");
+        AddParameter(command, "name", schemaObject.Name);
+        return await ReadDefinitionsAsync(command, 0, cancellationToken).ConfigureAwait(false);
     }
 
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
