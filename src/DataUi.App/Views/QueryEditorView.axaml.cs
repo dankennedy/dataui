@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using AvaloniaEdit.CodeCompletion;
@@ -315,6 +316,19 @@ public sealed partial class QueryEditorView : UserControl
             return false;
         }
 
+        if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.C or Key.X or Key.V)
+        {
+            // While a query runs Ctrl+C cancels it (handled after this), even with selections.
+            if (e.Key == Key.C && DataContext is QueryDocumentViewModel { IsExecuting: true })
+            {
+                return false;
+            }
+
+            _ = ClipboardAsync(e.Key);
+            e.Handled = true;
+            return true;
+        }
+
         switch (e.Key)
         {
             case Key.Back:
@@ -324,7 +338,7 @@ public sealed partial class QueryEditorView : UserControl
                 e.Handled = multiSelection.Delete();
                 return true;
             case Key.Enter:
-                e.Handled = multiSelection.Type(AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(Editor.Document, Editor.TextArea.Caret.Line));
+                e.Handled = multiSelection.Type(multiSelection.NewLine);
                 return true;
             case Key.Tab:
                 e.Handled = multiSelection.Type("	");
@@ -339,6 +353,28 @@ public sealed partial class QueryEditorView : UserControl
                 return false;
             default:
                 return false;
+        }
+    }
+
+    // Copy, cut and paste across every Ctrl+D selection.
+    private async Task ClipboardAsync(Key key)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+        {
+            return;
+        }
+
+        if (key is Key.C or Key.X)
+        {
+            await clipboard.SetTextAsync(multiSelection.SelectedText);
+            if (key == Key.X)
+            {
+                multiSelection.DeleteSelections();
+            }
+        }
+        else if (await clipboard.TryGetTextAsync() is { Length: > 0 } text)
+        {
+            multiSelection.Paste(text);
         }
     }
 

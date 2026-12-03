@@ -129,6 +129,28 @@ public sealed class MultiSelection : IBackgroundRenderer
     /// <summary>Types into every range; true if handled.</summary>
     public bool Type(string text) => Edit(range => (range.Start, range.End, text));
 
+    /// <summary>Every selected text in document order, one per line, as copied to the clipboard.</summary>
+    public string SelectedText =>
+        string.Join(NewLine, Ranges.Select(range => editor.Document.GetText(range.Offset, range.Length)));
+
+    /// <summary>Removes every selected text, for cut.</summary>
+    public bool DeleteSelections() => Edit(range => (range.Start, range.End, string.Empty));
+
+    /// <summary>
+    /// Pastes into every range: with one clipboard line per range, each gets its own line (so a cut
+    /// pastes back where it came from); otherwise each gets the whole text.
+    /// </summary>
+    public bool Paste(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        return lines.Length == ranges.Count
+            ? Edit((range, index) => (range.Start, range.End, lines[index]))
+            : Type(text);
+    }
+
+    public string NewLine => TextUtilities.GetNewLineFromDocument(editor.Document, editor.TextArea.Caret.Line);
+
     /// <summary>Backspace in every range: deletes the selection, or the character before the caret.</summary>
     public bool Backspace() =>
         Edit(range => range.Start == range.End ? (Math.Max(0, range.Start - 1), range.End, string.Empty) : (range.Start, range.End, string.Empty));
@@ -183,7 +205,10 @@ public sealed class MultiSelection : IBackgroundRenderer
 
     // Applies one edit per range, last first so earlier offsets stay valid, as a single undo step;
     // afterwards each range is a caret after its new text.
-    private bool Edit(Func<(int Start, int End), (int Start, int End, string Text)> change)
+    private bool Edit(Func<(int Start, int End), (int Start, int End, string Text)> change) => Edit((range, _) => change(range));
+
+    // The index passed to <paramref name="change"/> is the range's position in document order.
+    private bool Edit(Func<(int Start, int End), int, (int Start, int End, string Text)> change)
     {
         if (!IsActive)
         {
@@ -191,7 +216,12 @@ public sealed class MultiSelection : IBackgroundRenderer
         }
 
         var document = editor.Document;
-        var edits = ranges.Select(range => change((range.Start.Offset, range.End.Offset))).OrderByDescending(edit => edit.Start).ToList();
+        var edits = ranges
+            .Select(range => (range.Start.Offset, range.End.Offset))
+            .Order()
+            .Select((range, index) => change(range, index))
+            .OrderByDescending(edit => edit.Start)
+            .ToList();
         var carets = new List<int>();
         editing = true;
         document.BeginUpdate();

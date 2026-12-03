@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit;
@@ -513,6 +514,45 @@ public sealed class MainWindowTests
         }
 
         editor.Text.Should().Be("SELECT * FROM dbo.StopJobEntry wje INNER JOIN dbo.Stop w ON wje.StopJobEntryId = w.StopJobEntryId");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Copy_cut_and_paste_work_in_the_editor_and_across_Ctrl_D_selections()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, view) = await OpenConsoleEditorAsync(environment);
+        var clipboard = window.Clipboard!;
+        editor.Text = "select alpha, beta from gamma";
+        editor.TextArea.Focus();
+
+        editor.Select(7, 5);
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        (await clipboard.TryGetTextAsync()).Should().Be("alpha");
+        editor.Select(14, 4);
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        editor.Text.Should().Be("select alpha,  from gamma");
+        editor.SelectionLength = 0;
+        editor.CaretOffset = editor.Text.Length;
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "select alpha,  from gammabeta");
+
+        // Three Ctrl+D selections: cut takes all three, one per line, and paste puts each back.
+        editor.Text = "x id, y id, z id";
+        editor.Select(2, 2);
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        view.MultiSelection.Ranges.Should().HaveCount(3);
+        window.KeyPressQwerty(PhysicalKey.X, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x , y , z ");
+        (await clipboard.TryGetTextAsync())!.ReplaceLineEndings("\n").Should().Be("id\nid\nid");
+        await clipboard.SetTextAsync("a\nb\nc");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x a, y b, z c");
+
+        await clipboard.SetTextAsync("q");
+        window.KeyPressQwerty(PhysicalKey.V, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text == "x aq, y bq, z cq"); // One line pastes into every caret.
         window.Close();
     }
 
