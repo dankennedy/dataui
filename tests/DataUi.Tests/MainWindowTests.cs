@@ -609,6 +609,52 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task The_restore_dialog_detects_the_dump_suggests_a_name_and_says_how_to_get_a_missing_tool()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await CreateServicesAsync(environment);
+        var dump = Path.Combine(environment.Directory, "sales.2026-12-03.sql");
+        await File.WriteAllTextAsync(dump, "CREATE TABLE t (id int);");
+        var postgres = new ConnectionProfile { Name = "Reporting", Platform = DatabasePlatformKind.PostgreSql, Authentication = AuthenticationKind.Password, Host = "pg01" };
+
+        var restore = new RestoreDialogViewModel(services, new FakeDialogService(), postgres, findTool: _ => null) { FilePath = dump };
+
+        restore.Format.Should().Be(Core.Restore.DumpFormat.PostgreSqlPlain);
+        restore.TargetDatabase.Should().Be("sales_2026_12_03");
+        restore.OffersStopOnError.Should().BeTrue();
+        restore.ToolMissing.Should().BeTrue();
+        restore.ToolHint.Should().Contain("psql was not found").And.Contain(RestoreDialogViewModel.InstructionsPath);
+        restore.RestoreCommand.CanExecute(null).Should().BeFalse("there is no tool to run");
+
+        restore.TargetDatabase = "my_copy";
+        restore.FilePath = Path.Combine(environment.Directory, "missing.sql");
+        restore.FilePath = dump;
+        restore.TargetDatabase.Should().Be("my_copy", "a name the user typed is kept");
+
+        var azure = new ConnectionProfile { Name = "Azure", Platform = DatabasePlatformKind.SqlServer, Authentication = AuthenticationKind.EntraInteractive, Host = "x.database.windows.net" };
+        new RestoreDialogViewModel(services, new FakeDialogService(), azure).IsAzureSql.Should().BeTrue();
+
+        var window = new RestoreWindow { DataContext = restore };
+        window.Show();
+        SaveFrame(window, "restore-dialog.png");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Restore_is_offered_on_server_connections_but_not_SQLite()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment,
+            new ConnectionProfile { Name = "Server", Platform = DatabasePlatformKind.SqlServer, Authentication = AuthenticationKind.Password, Host = "sql01" });
+
+        viewModel.Explorer.SelectedNode = viewModel.Explorer.Nodes.OfType<ConnectionNodeViewModel>().Single(node => node.Name == "Server");
+        viewModel.RestoreDatabaseCommand.CanExecute(null).Should().BeTrue();
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.RestoreDatabaseCommand.CanExecute(null).Should().BeFalse("SQLite files are copied, not restored");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_messages_tab_clear_button_removes_every_message()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
@@ -793,6 +839,12 @@ public sealed class MainWindowTests
 
         public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
             Task.FromResult<string?>(null);
+
+        public Func<RestoreDialogViewModel, bool> ShowRestore { get; set; } = _ => false;
+
+        public Task<bool> ShowRestoreAsync(RestoreDialogViewModel restore) => Task.FromResult(ShowRestore(restore));
+
+        public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) => Task.FromResult<string?>(null);
 
         public Task CopyTextAsync(string text)
         {

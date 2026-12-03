@@ -4,6 +4,7 @@ using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Restore;
 using DataUi.Core.Schema;
 using Npgsql;
 
@@ -123,6 +124,60 @@ public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlat
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // The database is created first (psql and pg_restore restore into an existing one). Ownership
+    // and grants are skipped for archives, as the dump's roles rarely exist on another server; a
+    // plain dump runs as written, so statements naming missing roles fail and are reported.
+    public override async Task<RestorePlan> CreateRestorePlanAsync(RestoreRequest request, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var profile = request.Profile;
+        var entra = EntraScopes.IsEntra(profile.Authentication);
+        if (entra)
+        {
+            password = (await tokens.GetTokenAsync(profile, EntraScopes.OpenSourceDatabases, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
+        List<string> arguments =
+        [
+            $"--host={profile.Host ?? "localhost"}",
+            $"--port={(profile.Port ?? DefaultPort!.Value).ToString(CultureInfo.InvariantCulture)}",
+            $"--username={profile.Username}",
+            $"--dbname={request.TargetDatabase}",
+        ];
+        if (request.Format == DumpFormat.PostgreSqlArchive)
+        {
+            arguments.AddRange(["--no-owner", "--no-privileges", "--verbose"]);
+            if (request.StopOnFirstError)
+            {
+                arguments.Add("--exit-on-error");
+            }
+
+            arguments.Add(request.FilePath);
+        }
+        else
+        {
+            arguments.AddRange(["--no-psqlrc", "--echo-errors", $"--file={request.FilePath}"]);
+            if (request.StopOnFirstError)
+            {
+                arguments.AddRange(["--set", "ON_ERROR_STOP=1"]);
+            }
+        }
+
+        return new RestorePlan(
+            request.ToolPath,
+            arguments,
+            new Dictionary<string, string>
+            {
+                ["PGPASSWORD"] = password ?? string.Empty,
+                ["PGSSLMODE"] = profile.Encrypt || entra ? "require" : "prefer",
+                ["PGAPPNAME"] = "DataUi restore",
+                ["PGCONNECT_TIMEOUT"] = profile.ConnectTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
+            },
+            StandardInput: null,
+            CreateDatabaseSql: $"CREATE DATABASE \"{request.TargetDatabase.Replace("\"", "\"\"", StringComparison.Ordinal)}\"",
+            []);
     }
 
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)

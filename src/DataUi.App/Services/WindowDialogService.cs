@@ -33,6 +33,21 @@ public sealed class WindowDialogService(Func<Window?> owner) : IDialogService
             return file?.TryGetLocalPath();
         });
 
+    public Task<bool> ShowRestoreAsync(RestoreDialogViewModel restore) =>
+        OnUiThread(async window => await new RestoreWindow { DataContext = restore }.ShowDialog<bool?>(window) == true);
+
+    public Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns) =>
+        OnUiThread(async window =>
+        {
+            var files = await window.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = title,
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType(typeName) { Patterns = [.. patterns] }, FilePickerFileTypes.All],
+            });
+            return files.Count == 0 ? null : files[0].TryGetLocalPath();
+        });
+
     public Task<bool> ShowExportAsync(ExportDialogViewModel options) =>
         OnUiThread(async window => await new ExportWindow { DataContext = options }.ShowDialog<bool?>(window) == true);
 

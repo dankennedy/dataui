@@ -145,6 +145,32 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
         return objects;
     }
 
+    public virtual Task<Restore.RestorePlan> CreateRestorePlanAsync(Restore.RestoreRequest request, string? password, CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"Restoring is not available for {DisplayName}.");
+
+    /// <summary>
+    /// Writes a credential file only this user can read, for a tool that takes its secret from a
+    /// file; the restore deletes it afterwards.
+    /// </summary>
+    protected static string WriteSecretFile(string contents, string extension)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "DataUi");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"{Guid.NewGuid():N}{extension}");
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using (var writer = new StreamWriter(path, new System.Text.UTF8Encoding(false), options))
+        {
+            writer.Write(contents);
+        }
+
+        return path;
+    }
+
     public virtual async Task<IReadOnlyList<SchemaRelationship>> GetRelationshipsAsync(DbConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);

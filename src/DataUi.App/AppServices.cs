@@ -28,6 +28,7 @@ public sealed class AppServices
         ]);
         Connections = new ConnectionFactory(Platforms, secrets, passwordPrompt);
         Schema = new SchemaService(Connections, store, TimeProvider.System);
+        Restore = new DataUi.Core.Restore.RestoreService(Connections);
     }
 
     public LocalStore Store { get; }
@@ -39,6 +40,8 @@ public sealed class AppServices
     public ConnectionFactory Connections { get; }
 
     public SchemaService Schema { get; }
+
+    public DataUi.Core.Restore.RestoreService Restore { get; }
 
     /// <summary>How long query history is kept.</summary>
     public const int HistoryRetentionMonths = 6;

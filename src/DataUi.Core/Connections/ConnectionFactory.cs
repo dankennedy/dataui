@@ -91,6 +91,15 @@ public sealed class ConnectionFactory(PlatformRegistry platforms, ISecretStore s
         await secrets.DeleteAsync(SecretKeys.EntraAuthenticationRecord(connectionId), cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The profile's password for tools that sign in themselves; null when it signs in another way.</summary>
+    public async Task<string?> GetPasswordAsync(ConnectionProfile profile, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return profile.Authentication == AuthenticationKind.Password
+            ? await ResolvePasswordAsync(profile, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
     private async Task<string> ResolvePasswordAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
         if (sessionPasswords.TryGetValue(profile.Id, out var cached))

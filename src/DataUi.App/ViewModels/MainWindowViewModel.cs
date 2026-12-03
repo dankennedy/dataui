@@ -192,6 +192,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedDocument = diagram;
     }
 
+    /// <summary>Restores a dump into a new database on the selected connection.</summary>
+    [RelayCommand(CanExecute = nameof(CanRestore))]
+    private async Task RestoreDatabaseAsync()
+    {
+        if (Explorer.SelectedNode?.Profile is not { } selected
+            || Explorer.Connections.FirstOrDefault(profile => profile.Id == selected.Id) is not { } profile)
+        {
+            return;
+        }
+
+        if (await dialogs.ShowRestoreAsync(new RestoreDialogViewModel(services, dialogs, profile)))
+        {
+            // The new database appears in the explorer and the consoles' pickers.
+            await RefreshAfterSchemaChangeAsync(new SchemaChangedEventArgs(profile, [], databaseListChanged: true));
+        }
+    }
+
+    private bool CanRestore() => Explorer.SelectedNode?.Profile is { Platform: not Core.Connections.DatabasePlatformKind.Sqlite };
+
     private bool HasSelectedDatabase() => Explorer.SelectedNode is { Profile: not null, Database: not null };
 
     /// <summary>Searches query history and inserts the chosen SQL into the current console (Ctrl+H).</summary>
@@ -307,5 +326,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DeleteConnectionCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
         OpenRelationshipsCommand.NotifyCanExecuteChanged();
+        RestoreDatabaseCommand.NotifyCanExecuteChanged();
     }
 }

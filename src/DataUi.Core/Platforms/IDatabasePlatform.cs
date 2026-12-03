@@ -40,6 +40,12 @@ public interface IDatabasePlatform
     /// <summary>Tables, views and routines (with columns) of the connection's current database.</summary>
     Task<IReadOnlyList<SchemaObject>> GetSchemaObjectsAsync(DbConnection connection, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// How to restore a dump into a new database with this platform's own tool. Throws
+    /// <see cref="NotSupportedException"/> where restoring is not offered (SQLite).
+    /// </summary>
+    Task<Restore.RestorePlan> CreateRestorePlanAsync(Restore.RestoreRequest request, string? password, CancellationToken cancellationToken);
+
     /// <summary>The current database's declared foreign keys.</summary>
     Task<IReadOnlyList<SchemaRelationship>> GetRelationshipsAsync(DbConnection connection, CancellationToken cancellationToken);
 
