@@ -120,6 +120,34 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
         return exception.Message;
     }
 
+    public abstract Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
+
+    /// <summary>Joins the non-null values of column <paramref name="ordinal"/>, one definition per row.</summary>
+    protected static async Task<string?> ReadDefinitionsAsync(DbCommand command, int ordinal, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var definitions = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!reader.IsDBNull(ordinal))
+            {
+                definitions.Add(reader.GetString(ordinal).Trim());
+            }
+        }
+
+        return definitions.Count == 0 ? null : string.Join(Environment.NewLine + Environment.NewLine, definitions);
+    }
+
+    protected static void AddParameter(DbCommand command, string name, object? value)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value ?? DBNull.Value;
+        command.Parameters.Add(parameter);
+    }
+
     protected static DbCommand CreateCommand(DbConnection connection, string sql)
     {
         ArgumentNullException.ThrowIfNull(connection);

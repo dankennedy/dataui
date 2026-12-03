@@ -2,6 +2,7 @@ using System.Data.Common;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Schema;
 using MySqlConnector;
 
 namespace DataUi.Platforms.MySql;
@@ -73,6 +74,22 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // SHOW CREATE takes no parameters, so the name is quoted as an identifier. The statement column
+    // is the second for views and the third for routines, and is NULL without permission to see it.
+    public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        var (keyword, ordinal) = schemaObject.Kind switch
+        {
+            SchemaObjectKind.View => ("VIEW", 1),
+            SchemaObjectKind.Procedure => ("PROCEDURE", 2),
+            _ => ("FUNCTION", 2),
+        };
+        await using var command = CreateCommand(connection, $"SHOW CREATE {keyword} `{schemaObject.Name.Replace("`", "``", StringComparison.Ordinal)}`");
+        var definition = await ReadDefinitionsAsync(command, ordinal, cancellationToken).ConfigureAwait(false);
+        return definition is null ? null : definition + ";";
     }
 
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)

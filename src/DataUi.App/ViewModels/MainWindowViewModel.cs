@@ -66,6 +66,41 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedDocument = document;
     }
 
+    /// <summary>
+    /// Opens a console on the selected view or routine's database holding its source, as DataGrip
+    /// does on double-click.
+    /// </summary>
+    [RelayCommand]
+    private async Task OpenDefinitionAsync()
+    {
+        if (Explorer.SelectedNode is not ObjectNodeViewModel { HasDefinition: true, Profile: { } profile, Database: { } database } node)
+        {
+            return;
+        }
+
+        var item = node.SchemaObject;
+        var name = item.Schema is null ? item.Name : $"{item.Schema}.{item.Name}";
+        StatusText = $"Loading the definition of {name}…";
+        try
+        {
+            var definition = await Task.Run(() => services.Schema.GetDefinitionAsync(profile, database, item, CancellationToken.None));
+            if (definition is null)
+            {
+                StatusText = $"The server did not return a definition for {name}; it may be encrypted, or you may lack permission to view it.";
+                return;
+            }
+
+            var document = new QueryDocumentViewModel(name, services, profile, database, definition);
+            Documents.Add(document);
+            SelectedDocument = document;
+            StatusText = $"Opened the definition of {name}.";
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            StatusText = $"Could not load the definition of {name}: {services.Platforms.Get(profile.Platform).DescribeError(exception)}";
+        }
+    }
+
     [RelayCommand]
     private async Task CloseConsoleAsync(QueryDocumentViewModel? document)
     {

@@ -7,6 +7,20 @@ namespace DataUi.Platforms.Tests;
 public sealed class PostgreSqlPlatformTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
+    public async Task Definitions_of_views_and_functions_are_runnable_scripts()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        var platform = fixture.Connections.Platforms.Get(fixture.Profile.Platform);
+        await using var connection = await fixture.Connections.OpenAsync(fixture.Profile, "sales", CancellationToken.None);
+
+        var view = await platform.GetDefinitionAsync(connection, new SchemaObject("crm", "big_customer", SchemaObjectKind.View, []), CancellationToken.None);
+        var function = await platform.GetDefinitionAsync(connection, new SchemaObject("public", "say_hello", SchemaObjectKind.Function, []), CancellationToken.None);
+
+        view.Should().StartWith("CREATE OR REPLACE VIEW crm.big_customer AS").And.Contain("balance > 1000");
+        function.Should().StartWith("CREATE OR REPLACE FUNCTION public.say_hello()").And.Contain("RAISE NOTICE 'hello'").And.EndWith(";");
+    }
+
+    [Fact]
     public async Task Lists_databases_and_introspects_schemas_objects_and_types()
     {
         Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);

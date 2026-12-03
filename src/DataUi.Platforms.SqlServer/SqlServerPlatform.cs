@@ -4,6 +4,7 @@ using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Schema;
 using Microsoft.Data.SqlClient;
 
 namespace DataUi.Platforms.SqlServer;
@@ -112,6 +113,16 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
             await connection.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    // The text as created, so it begins CREATE VIEW / PROCEDURE / FUNCTION.
+    public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        await using var command = CreateCommand(connection, "SELECT OBJECT_DEFINITION(OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name)))");
+        AddParameter(command, "@schema", schemaObject.Schema ?? "dbo");
+        AddParameter(command, "@name", schemaObject.Name);
+        return await ReadDefinitionsAsync(command, 0, cancellationToken).ConfigureAwait(false);
     }
 
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
