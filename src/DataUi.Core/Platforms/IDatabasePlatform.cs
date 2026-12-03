@@ -51,6 +51,12 @@ public interface IDatabasePlatform
     IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage);
 
     /// <summary>
+    /// True when the driver's synchronous calls must be used to run a batch (on a background thread),
+    /// because its asynchronous ones cannot be cancelled reliably.
+    /// </summary>
+    bool ExecutesSynchronously { get; }
+
+    /// <summary>
     /// Stops the statement running on <paramref name="connection"/>, from another thread, for drivers
     /// that do not stop a running statement when its cancellation token fires.
     /// </summary>

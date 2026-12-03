@@ -125,6 +125,11 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
         return await ReadDefinitionsAsync(command, 0, cancellationToken).ConfigureAwait(false);
     }
 
+    // SqlClient's async reads hold a lock while a batch streams messages (RAISERROR ... WITH NOWAIT),
+    // and Cancel waits on it until the batch ends (dotnet/SqlClient#2536, unfixed in 8.0). On the
+    // synchronous path Cancel stops the server at once. Sessions already run off the UI thread.
+    public override bool ExecutesSynchronously => true;
+
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
     {
         var sql = (SqlConnection)connection;
