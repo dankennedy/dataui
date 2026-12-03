@@ -121,7 +121,10 @@ public abstract class ContainerFixture<TContainer> : IAsyncLifetime
 
     private sealed class NullHistory : IQueryHistoryStore
     {
-        public Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<long> AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default) => Task.FromResult(0L);
+
+        public Task CompleteAsync(long id, string? database, TimeSpan duration, long rowsFetched, ExecutionStatus status, string? errorMessage, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
 
         public Task<IReadOnlyList<QueryHistoryEntry>> GetRecentAsync(int count, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<QueryHistoryEntry>>([]);

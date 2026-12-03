@@ -62,6 +62,9 @@ public sealed class DatabaseSession : IAsyncDisposable
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var startedAt = DateTimeOffset.Now;
+
+        // Recorded before it runs, so a query that hangs or is killed is still in history.
+        var historyId = await RecordStartAsync(sql, startedAt).ConfigureAwait(false);
         var stopwatch = Stopwatch.StartNew();
         var resultSets = new List<ResultSet>();
         long rowsFetched = 0;
@@ -117,7 +120,7 @@ public sealed class DatabaseSession : IAsyncDisposable
             gate.Release();
         }
 
-        await RecordHistoryAsync(sql, startedAt, result).ConfigureAwait(false);
+        await RecordCompletionAsync(historyId, result).ConfigureAwait(false);
         return result;
     }
 
@@ -278,17 +281,35 @@ public sealed class DatabaseSession : IAsyncDisposable
         }
     }
 
-    private async Task RecordHistoryAsync(string sql, DateTimeOffset startedAt, ExecutionResult result)
+    private async Task<long?> RecordStartAsync(string sql, DateTimeOffset startedAt)
     {
         try
         {
-            await history.AddAsync(new QueryHistoryEntry(
-                Profile.Id, result.DatabaseAfter, sql, startedAt, result.Duration, result.RowsFetched, result.Status, result.ErrorMessage))
+            return await history.AddAsync(new QueryHistoryEntry(
+                Profile.Id, Database, sql, startedAt, TimeSpan.Zero, 0, ExecutionStatus.Running, null))
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is DbException or IOException)
         {
-            // History is a convenience; failing to record it must not fail the user's query.
+            Trace.TraceWarning($"Could not record query history: {exception.Message}");
+            return null;
+        }
+    }
+
+    private async Task RecordCompletionAsync(long? historyId, ExecutionResult result)
+    {
+        if (historyId is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            await history.CompleteAsync(id, result.DatabaseAfter, result.Duration, result.RowsFetched, result.Status, result.ErrorMessage)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is DbException or IOException)
+        {
             Trace.TraceWarning($"Could not record query history: {exception.Message}");
         }
     }
