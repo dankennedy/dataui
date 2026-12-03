@@ -53,6 +53,8 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
 
     public ConnectionProfile Connection { get; }
 
+    public PlatformIcon ConnectionIcon => PlatformIcon.For(Connection);
+
     /// <summary>
     /// Held here rather than in the view so text and undo history survive the editor view being
     /// recreated when the user switches console tabs.
