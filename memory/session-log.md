@@ -6,6 +6,32 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-03 (evening): Distribution, connection transfer, v0.1.0
+
+- **Merged to main** on the owner's instruction (decision 0019):
+  - a release workflow;
+  - packaging and per-user install scripts;
+  - `docs/installing.md` (written for Ubuntu 24.04, shipped as `INSTALL.md`);
+  - Export and Import connections (JSON, no secrets).
+- **Tagged and pushed `v0.1.0`** on the owner's instruction. The run's outcome was not checked:
+  the auto-mode classifier blocks reading the owner's personal `gh` token, and the default `gh`
+  login cannot see the private repo.
+- **Measured and tested:**
+  - Self-contained single file: 57 MB (Linux, 51 MB as `.tar.gz`) and 61 MB (Windows).
+  - `install.sh` ran in WSL Ubuntu 22.04: it installed, reported the missing WebKitGTK and
+    libsecret, and the app started cleanly without them.
+  - The WebView needs `libwebkit2gtk-4.1.so.0`.
+- **Local install:** a Release build installed into the Start menu. The owner ran `install.ps1`,
+  because auto mode blocks `-ExecutionPolicy Bypass`. Paths given to `!` commands need forward
+  slashes, since bash strips backslashes.
+- **Environment:** auto mode also blocked pushing a release tag until the owner explicitly said
+  "tag and release".
+- **Next:**
+  - Check the release run.
+  - Install on the laptop.
+  - The Azure SQL database list.
+  - Phase 2.
+
 ## 2026-12-03 (later): Diagram, export, editing keys, restore, DDL, formatter
 
 - **Merged to main** on the owner's instruction:

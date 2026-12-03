@@ -57,6 +57,8 @@ dates.
     - our own layered auto arrange; dragging, pan and zoom;
     - copy or save as PNG.
   - Generate DDL on a table opens the SQL that creates it, with its constraints and indexes.
+  - Export and Import connections (the explorer's ⋯ menu) move connections between machines as
+    JSON without secrets.
   - Restore database… on a connection restores into a new database with the vendor's tool:
     SqlPackage, psql, pg_restore or mysql. Credentials never go on the command line, and the
     dialog shows install instructions taken from `docs/restoring-databases.md`.
@@ -64,7 +66,12 @@ dates.
     columns, down from 952.
   - The results grid is a custom drawn control (decision 0016): selection, keyboard, copy as TSV,
     column resize and auto-fit. Paging 100k rows: median 5.4 ms, p95 12.6 ms.
-- **Verified:** 152 unit/SQLite/headless UI tests; 34 integration tests (2 skip without the psql and
+- **Distribution** (decision 0019): pushing a `v*` tag runs `.github/workflows/release.yml`, which
+  publishes self-contained single-file packages (Linux x64 `.tar.gz`, Windows x64 `.zip`) with
+  per-user install scripts and `docs/installing.md`. `v0.1.0` was tagged on 2026-12-03; whether
+  the workflow succeeded has not been checked here. The owner installed a local Release build of
+  0.1.0 into the Start menu with `packaging/windows/install.ps1`.
+- **Verified:** 153 unit/SQLite/headless UI tests; 34 integration tests (2 skip without the psql and
   mysql clients) against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
   2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
@@ -83,16 +90,22 @@ dates.
 
 ## Branches
 
-- `main`: everything to date, through the formatter and restore help (merged 2026-12-03). No open
-  feature branches.
+- `main`: everything to date, through release packaging and connection transfer (merged
+  2026-12-03, tagged `v0.1.0`). No open feature branches.
 
 ## Next
 
-1. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
+1. Owner:
+   - Check the `v0.1.0` release run on GitHub Actions. If it failed, fix it and tag `v0.1.1`.
+   - Install on the Ubuntu 24.04 laptop following `INSTALL.md`, then import the exported
+     connections.
+2. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
    explorer now shows a warning node if opening `master` fails. If it does, find how DataGrip lists
    databases with the same account.
-2. Phase 2: statement splitter, run statement under caret, one command per statement.
-3. Deferred by the owner (2026-12-03): importing or transferring data between databases.
+3. Phase 2: statement splitter, run statement under caret, one command per statement.
+4. Deferred:
+   - Importing or transferring data between databases (owner, 2026-12-03).
+   - macOS packages, code signing, automatic updates (Velopack) and trimming.
 
 ## Environment notes
 
