@@ -40,7 +40,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     public string DataLocation => services.Store.DatabasePath;
 
-    /// <summary>Loads the explorer and opens the first console; runs once however often it is called.</summary>
+    /// <summary>Loads the explorer; runs once however often it is called.</summary>
     public Task InitialiseAsync() => initialisation ??= InitialiseCoreAsync();
 
     private async Task InitialiseCoreAsync()
@@ -49,19 +49,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         StatusText = Explorer.Connections.Count == 0
             ? "No connections yet. Use + in the explorer to add one."
             : Explorer.Connections.Count == 1 ? "1 connection" : $"{Explorer.Connections.Count} connections";
-        if (Documents.Count == 0)
-        {
-            OpenConsole();
-        }
     }
 
-    /// <summary>Opens a console on the selected node's connection and database (or none).</summary>
-    [RelayCommand]
+    /// <summary>Opens a console on the selected node's connection, and its database if it is below one.</summary>
+    [RelayCommand(CanExecute = nameof(HasSelectedConnection))]
     private void OpenConsole()
     {
         var node = Explorer.SelectedNode;
-        var profile = node?.Profile is { } selected ? Explorer.Connections.FirstOrDefault(p => p.Id == selected.Id) : null;
-        var document = new QueryDocumentViewModel($"console_{++consoleCounter}", services, Explorer.Connections, profile, node?.Database);
+        if (node?.Profile is not { } selected || Explorer.Connections.FirstOrDefault(p => p.Id == selected.Id) is not { } profile)
+        {
+            return;
+        }
+
+        var document = new QueryDocumentViewModel($"console_{++consoleCounter}", services, profile, node.Database);
         Documents.Add(document);
         SelectedDocument = document;
     }
@@ -77,11 +77,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var index = Documents.IndexOf(document);
         Documents.Remove(document);
         await document.DisposeAsync();
-        if (Documents.Count == 0)
-        {
-            OpenConsole();
-        }
-        else if (SelectedDocument is null || SelectedDocument == document)
+        if (Documents.Count > 0 && (SelectedDocument is null || SelectedDocument == document))
         {
             SelectedDocument = Documents[Math.Min(index, Documents.Count - 1)];
         }
@@ -149,6 +145,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void NotifyNodeCommands()
     {
+        OpenConsoleCommand.NotifyCanExecuteChanged();
         EditConnectionCommand.NotifyCanExecuteChanged();
         DeleteConnectionCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();

@@ -21,6 +21,9 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
 
     public override bool HasSchemas => true;
 
+    // Azure SQL shows only master and the current database in sys.databases unless connected to master.
+    public override string? CatalogDatabase => "master";
+
     // On Azure SQL Database (engine edition 5) a connection is scoped to one database, so
     // HAS_DBACCESS run from master does not report access to the user databases; list them all
     // there and let opening one decide access. Elsewhere, hide databases the login cannot open.

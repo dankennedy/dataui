@@ -164,7 +164,8 @@ public sealed class ConnectionNodeViewModel : ExplorerNodeViewModel
         var databases = await Task.Run(() => services.Schema.GetDatabasesAsync(profile, refresh, cancellationToken), cancellationToken);
         Badge = databases.Databases.Count.ToString(CultureInfo.CurrentCulture);
         ToolTip = $"{services.Platforms.Get(profile.Platform).DisplayName}. {LoadedAtText(databases.LoadedAt)}";
-        return [.. databases.Databases.Select(database => new DatabaseNodeViewModel(database, services, this))];
+        IEnumerable<ExplorerNodeViewModel> nodes = databases.Databases.Select(database => new DatabaseNodeViewModel(database, services, this));
+        return databases.Warning is { } warning ? [new MessageNodeViewModel(warning, this), .. nodes] : [.. nodes];
     }
 }
 

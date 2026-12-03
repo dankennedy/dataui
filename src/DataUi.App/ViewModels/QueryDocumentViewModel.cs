@@ -22,8 +22,8 @@ public sealed record RowLimitOption(string Label, int? Limit)
 }
 
 /// <summary>
-/// One query console: its SQL, target connection and database, its own database session
-/// (decision 0008), and the messages and results of its runs.
+/// One query console: its SQL, its connection (fixed for the console's life) and database, its own
+/// database session (decision 0008), and the messages and results of its runs.
 /// </summary>
 public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDisposable
 {
@@ -34,25 +34,24 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     private CancellationTokenSource? executionCancellation;
     private bool suppressDatabaseChange;
 
-    public QueryDocumentViewModel(
-        string title, AppServices services, ObservableCollection<ConnectionProfile> connections, ConnectionProfile? connection, string? database)
+    public QueryDocumentViewModel(string title, AppServices services, ConnectionProfile connection, string? database)
     {
+        ArgumentNullException.ThrowIfNull(connection);
         Title = title;
         this.services = services;
-        Connections = connections;
+        Connection = connection;
         Document = new TextDocument();
         OutputTabs = [Messages];
         SelectedOutputTab = Messages;
         SelectedRowLimit = RowLimitOption.All[0];
-        initialDatabase = database;
-        SelectedConnection = connection;
+        DatabasesLoaded = LoadDatabasesAsync(database ?? connection.Database);
     }
-
-    private readonly string? initialDatabase;
 
     public string Title { get; }
 
-    public string Header => SelectedConnection is null ? Title : $"{Title} [{SelectedConnection.Name}]";
+    public string Header => $"{Title} [{Connection.Name}]";
+
+    public ConnectionProfile Connection { get; }
 
     /// <summary>
     /// Held here rather than in the view so text and undo history survive the editor view being
@@ -60,18 +59,11 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// </summary>
     public TextDocument Document { get; }
 
-    public ObservableCollection<ConnectionProfile> Connections { get; }
-
     public ObservableCollection<string> Databases { get; } = [];
 
     public MessagesTabViewModel Messages { get; } = new();
 
     public ObservableCollection<OutputTabViewModel> OutputTabs { get; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Header))]
-    [NotifyCanExecuteChangedFor(nameof(ExecuteCommand))]
-    public partial ConnectionProfile? SelectedConnection { get; set; }
 
     [ObservableProperty]
     public partial string? SelectedDatabase { get; set; }
@@ -86,13 +78,13 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand))]
     public partial bool IsExecuting { get; private set; }
 
-    /// <summary>Completes when the databases for the selected connection have been listed.</summary>
-    public Task DatabasesLoaded { get; private set; } = Task.CompletedTask;
+    /// <summary>Completes when the connection's databases have been listed.</summary>
+    public Task DatabasesLoaded { get; }
 
     [RelayCommand(CanExecute = nameof(CanExecute))]
     private async Task ExecuteAsync(string? sql)
     {
-        if (string.IsNullOrWhiteSpace(sql) || SelectedConnection is null)
+        if (string.IsNullOrWhiteSpace(sql))
         {
             return;
         }
@@ -108,8 +100,8 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         streamTimer.Start();
         try
         {
-            session ??= new DatabaseSession(SelectedConnection, SelectedDatabase, services.Connections, services.Store);
-            Messages.Add(ExecutionMessage.Info($"{SelectedConnection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {Summarise(sql)}"));
+            session ??= new DatabaseSession(Connection, SelectedDatabase, services.Connections, services.Store);
+            Messages.Add(ExecutionMessage.Info($"{Connection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {Summarise(sql)}"));
 
             var currentSession = session;
             var options = new ExecutionOptions(SelectedRowLimit.Limit);
@@ -142,7 +134,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         }
     }
 
-    private bool CanExecute(string? sql) => SelectedConnection is not null && !IsExecuting;
+    private bool CanExecute(string? sql) => !IsExecuting;
 
     [RelayCommand(CanExecute = nameof(IsExecuting))]
     private void Cancel() => executionCancellation?.Cancel();
@@ -157,19 +149,6 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         }
     }
 
-    partial void OnSelectedConnectionChanged(ConnectionProfile? oldValue, ConnectionProfile? newValue)
-    {
-        if (session is not null)
-        {
-            var old = session;
-            session = null;
-            _ = old.DisposeAsync().AsTask();
-            Messages.Add(ExecutionMessage.Info("Connection changed; the previous session was closed."));
-        }
-
-        DatabasesLoaded = LoadDatabasesAsync(newValue, oldValue is null ? initialDatabase ?? newValue?.Database : newValue?.Database);
-    }
-
     partial void OnSelectedDatabaseChanged(string? value)
     {
         if (suppressDatabaseChange || value is null || session is null || string.Equals(session.Database, value, StringComparison.Ordinal))
@@ -181,24 +160,12 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         _ = Task.Run(() => current.ChangeDatabaseAsync(value, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), CancellationToken.None));
     }
 
-    private async Task LoadDatabasesAsync(ConnectionProfile? profile, string? preferred)
+    private async Task LoadDatabasesAsync(string? preferred)
     {
         suppressDatabaseChange = true;
         try
         {
-            Databases.Clear();
-            SelectedDatabase = null;
-            if (profile is null)
-            {
-                return;
-            }
-
-            var list = await Task.Run(() => services.Schema.GetDatabasesAsync(profile, refresh: false, CancellationToken.None));
-            if (SelectedConnection != profile)
-            {
-                return;
-            }
-
+            var list = await Task.Run(() => services.Schema.GetDatabasesAsync(Connection, refresh: false, CancellationToken.None));
             foreach (var name in list.Databases)
             {
                 Databases.Add(name);

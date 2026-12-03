@@ -42,6 +42,25 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task A_console_opens_only_on_a_connection_and_offers_no_connection_choice()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+
+        viewModel.Documents.Should().BeEmpty();
+        viewModel.OpenConsoleCommand.CanExecute(null).Should().BeFalse();
+
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.CanExecute(null).Should().BeTrue();
+        viewModel.OpenConsoleCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+
+        viewModel.SelectedDocument!.Header.Should().Be("console_1 [Sample]");
+        window.GetVisualDescendants().OfType<ComboBox>().Select(box => box.Name).Should().Equal("DatabasePicker", "RowLimitPicker");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
@@ -53,7 +72,7 @@ public sealed class MainWindowTests
         var document = viewModel.SelectedDocument!;
         await document.DatabasesLoaded;
         Dispatcher.UIThread.RunJobs();
-        document.SelectedConnection!.Name.Should().Be("Sample");
+        document.Connection.Name.Should().Be("Sample");
         document.SelectedDatabase.Should().Be("main");
 
         var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
