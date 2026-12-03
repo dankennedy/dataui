@@ -623,7 +623,11 @@ public sealed class MainWindowTests
         restore.TargetDatabase.Should().Be("sales_2026_12_03");
         restore.OffersStopOnError.Should().BeTrue();
         restore.ToolMissing.Should().BeTrue();
-        restore.ToolHint.Should().Contain("psql was not found").And.Contain(RestoreDialogViewModel.InstructionsPath);
+        restore.ToolHint.Should().Contain("psql was not found");
+        restore.ShowInstructions.Should().BeTrue("the instructions open when the tool is missing");
+        restore.InstallTitle.Should().Be("How to install psql and pg_restore");
+        restore.InstallInstructions.Should().Contain("    winget install --interactive PostgreSQL.PostgreSQL.18")
+            .And.Contain("Command Line Tools").And.NotContain("```").And.NotContain("## MySQL");
         restore.RestoreCommand.CanExecute(null).Should().BeFalse("there is no tool to run");
 
         restore.TargetDatabase = "my_copy";

@@ -5,7 +5,7 @@
         Icon="/Assets/Icon/dataui.ico"
         x:DataType="vm:RestoreDialogViewModel"
         Title="{Binding Title}"
-        Width="720" Height="560" MinWidth="560" MinHeight="420"
+        Width="720" Height="720" MinWidth="560" MinHeight="560"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <DockPanel Margin="16">
     <StackPanel DockPanel.Dock="Top" Spacing="10">
@@ -27,6 +27,11 @@
                  IsVisible="{Binding ToolHint, Converter={x:Static ObjectConverters.IsNotNull}}" />
       <TextBlock Text="This creates a new Azure SQL database at the default service tier, which is billed."
                  TextWrapping="Wrap" Opacity="0.8" IsVisible="{Binding IsAzureSql}" />
+      <Expander Header="{Binding InstallTitle}" IsExpanded="{Binding ShowInstructions}" HorizontalAlignment="Stretch">
+        <ScrollViewer MaxHeight="220">
+          <SelectableTextBlock Text="{Binding InstallInstructions}" TextWrapping="Wrap" FontSize="12" />
+        </ScrollViewer>
+      </Expander>
     </StackPanel>
 
     <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,10,0,0">

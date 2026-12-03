@@ -63,6 +63,20 @@ public sealed partial class RestoreDialogViewModel : ObservableObject
     [ObservableProperty]
     public partial string? ToolHint { get; private set; }
 
+    /// <summary>How to install the tool for this connection, from docs/restoring-databases.md.</summary>
+    public string InstallInstructions => Instructions.For(Connection.Platform);
+
+    public string InstallTitle => $"How to install {Connection.Platform switch
+    {
+        DatabasePlatformKind.SqlServer => "SqlPackage",
+        DatabasePlatformKind.PostgreSql => "psql and pg_restore",
+        _ => "the mysql client",
+    }}";
+
+    /// <summary>Open the instructions when the tool is missing, so the next step is in front of the user.</summary>
+    [ObservableProperty]
+    public partial bool ShowInstructions { get; set; }
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RestoreCommand), nameof(CancelCommand))]
     public partial bool IsRunning { get; private set; }
@@ -115,8 +129,9 @@ public sealed partial class RestoreDialogViewModel : ObservableObject
         {
             ToolPath = findTool(DumpFiles.ToolName(format));
             ToolHint = ToolPath is null
-                ? $"{DumpFiles.ToolName(format)} was not found. {DumpFiles.InstallHint(format)} (see {InstructionsPath}), or enter its path."
+                ? $"{DumpFiles.ToolName(format)} was not found. Install it as below, or enter its path."
                 : null;
+            ShowInstructions = ToolPath is null;
             Status = ToolPath is null ? "Install the restore tool, or enter its path, to continue." : "Ready to restore into a new database.";
         }
     }
@@ -187,6 +202,57 @@ public sealed partial class RestoreDialogViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(IsRunning))]
     private void Cancel() => running?.Cancel();
+
+    /// <summary>The section of the embedded docs/restoring-databases.md for each platform, as plain text.</summary>
+    private static class Instructions
+    {
+        private static readonly Lazy<string> Document = new(() =>
+        {
+            using var stream = typeof(RestoreDialogViewModel).Assembly.GetManifestResourceStream("DataUi.App.restoring-databases.md")!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().ReplaceLineEndings("\n");
+        });
+
+        public static string For(DatabasePlatformKind platform)
+        {
+            var heading = platform switch
+            {
+                DatabasePlatformKind.SqlServer => "## SQL Server",
+                DatabasePlatformKind.PostgreSql => "## PostgreSQL",
+                _ => "## MySQL",
+            };
+            var text = Document.Value;
+            var start = text.IndexOf(heading, StringComparison.Ordinal);
+            if (start < 0)
+            {
+                return $"See {InstructionsPath}.";
+            }
+
+            start = text.IndexOf('\n', start) + 1;
+            var end = text.IndexOf("\n## ", start, StringComparison.Ordinal);
+            return Plain(end < 0 ? text[start..] : text[start..end]);
+        }
+
+        // Markdown markup is dropped; code blocks become indented lines, so commands can be copied.
+        private static string Plain(string markdown)
+        {
+            var lines = new List<string>();
+            var inCode = false;
+            foreach (var line in markdown.Split('\n'))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("```", StringComparison.Ordinal))
+                {
+                    inCode = !inCode;
+                    continue;
+                }
+
+                lines.Add(inCode ? "    " + trimmed : line.Replace("**", string.Empty, StringComparison.Ordinal).Replace("`", string.Empty, StringComparison.Ordinal).TrimEnd());
+            }
+
+            return string.Join('\n', lines).Trim();
+        }
+    }
 
     /// <summary>Stops a running restore when the dialog closes.</summary>
     public void Stop() => running?.Cancel();

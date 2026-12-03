@@ -13,6 +13,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The restore dialog shows the install instructions from the docs, so they are written once. -->
+    <EmbeddedResource Include="..\..\docs\restoring-databases.md" LogicalName="DataUi.App.restoring-databases.md" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
