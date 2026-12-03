@@ -86,6 +86,15 @@ public sealed partial class QueryEditorView : UserControl
             swallowNextTextInput = true;
             e.Handled = true;
         }
+        else if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.C || e.Key == Key.C)
+            && Editor.SelectionLength == 0
+            && DataContext is QueryDocumentViewModel { IsExecuting: true } document)
+        {
+            // Ctrl+C stops a running query, as in a terminal; with text selected it still copies.
+            swallowNextTextInput = false;
+            document.CancelCommand.Execute(null);
+            e.Handled = true;
+        }
         else
         {
             // Windows and Linux produce no text for Alt+X, so the flag must not outlive the shortcut

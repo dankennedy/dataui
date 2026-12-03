@@ -50,6 +50,12 @@ public interface IDatabasePlatform
     /// <summary>Routes server messages (PRINT, notices, warnings) to <paramref name="onMessage"/> until disposed.</summary>
     IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage);
 
+    /// <summary>
+    /// Stops the statement running on <paramref name="connection"/>, from another thread, for drivers
+    /// that do not stop a running statement when its cancellation token fires.
+    /// </summary>
+    void Interrupt(DbConnection connection);
+
     /// <summary>Hooks per-statement events on a command (e.g. rows affected) until disposed.</summary>
     IDisposable PrepareCommand(DbCommand command, Action<ExecutionMessage> onMessage);
 

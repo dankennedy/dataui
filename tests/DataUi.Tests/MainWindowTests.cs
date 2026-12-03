@@ -135,6 +135,34 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_C_without_a_selection_cancels_a_running_query()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n";
+
+        document.ExecuteCommand.Execute(editor.Text);
+        await WaitUntil(() => document.IsExecuting);
+        editor.TextArea.Focus();
+        editor.Select(0, 4);
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        document.IsExecuting.Should().BeTrue("with text selected, Ctrl+C copies");
+
+        editor.SelectionLength = 0;
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        await WaitUntil(() => !document.IsExecuting);
+
+        document.Messages.Messages.Select(message => message.Text).Should().Contain(["Cancelling…", "Execution cancelled."]);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);

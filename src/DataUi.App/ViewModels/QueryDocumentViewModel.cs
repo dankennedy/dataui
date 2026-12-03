@@ -158,7 +158,29 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     private bool CanExecute(string? sql) => !IsExecuting;
 
     [RelayCommand(CanExecute = nameof(IsExecuting))]
-    private void Cancel() => executionCancellation?.Cancel();
+    private void Cancel()
+    {
+        if (executionCancellation is not { IsCancellationRequested: false } cancellation)
+        {
+            return;
+        }
+
+        Messages.Add(ExecutionMessage.Warning("Cancelling…"));
+
+        // Drivers cancel from the token's callbacks and may wait on the server to acknowledge
+        // (SqlClient does), which would freeze the window if run on the UI thread.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The run finished while the request was on its way.
+            }
+        });
+    }
 
     public async ValueTask DisposeAsync()
     {
