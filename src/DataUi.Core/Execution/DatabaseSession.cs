@@ -208,9 +208,17 @@ public sealed class DatabaseSession : IAsyncDisposable
         using var commandHooks = platform.PrepareCommand(command, onMessage);
         using var interrupt = cancellationToken.Register(() => platform.Interrupt(open));
 
+        // Drivers do not watch the token on their synchronous calls; Cancel tells the server to stop.
+        var synchronous = platform.ExecutesSynchronously;
+        using var cancelOnServer = synchronous ? cancellationToken.Register(() => CancelOnServer(command)) : default;
+        cancellationToken.ThrowIfCancellationRequested();
+
         long rowsFetched = 0;
         int recordsAffected;
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        var reader = synchronous
+            ? command.ExecuteReader()
+            : await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
             do
             {
@@ -222,17 +230,28 @@ public sealed class DatabaseSession : IAsyncDisposable
                 var resultSet = CreateResultSet(reader, resultSets.Count, platform);
                 resultSets.Add(resultSet);
                 onResultSet?.Invoke(resultSet);
-                await ReadRowsAsync(reader, resultSet, options.RowLimit, cancellationToken).ConfigureAwait(false);
+                await ReadRowsAsync(reader, resultSet, options.RowLimit, synchronous, cancellationToken).ConfigureAwait(false);
                 resultSet.MarkComplete();
                 rowsFetched += resultSet.RowCount;
                 onMessage(ExecutionMessage.Info(resultSet.HasMoreRows
                     ? $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows fetched (limit reached; more rows available)."
                     : $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows."));
             }
-            while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+            while (synchronous ? reader.NextResult() : await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
 
             await reader.CloseAsync().ConfigureAwait(false);
             recordsAffected = reader.RecordsAffected;
+        }
+        catch when (cancellationToken.IsCancellationRequested)
+        {
+            // Closing a reader reads the rest of the batch to the end; cancelling first makes the
+            // server stop it, so the close returns at once.
+            CancelOnServer(command);
+            throw;
+        }
+        finally
+        {
+            await reader.DisposeAsync().ConfigureAwait(false);
         }
 
         if (!platform.ReportsRowsAffectedPerStatement && recordsAffected >= 0)
@@ -255,13 +274,13 @@ public sealed class DatabaseSession : IAsyncDisposable
         return new ResultSet(index, columns, platform.ValueTypesVaryByRow, platform.TryReadValue);
     }
 
-    private static async Task ReadRowsAsync(DbDataReader reader, ResultSet resultSet, int? rowLimit, CancellationToken cancellationToken)
+    private static async Task ReadRowsAsync(DbDataReader reader, ResultSet resultSet, int? rowLimit, bool synchronous, CancellationToken cancellationToken)
     {
         var limit = rowLimit ?? int.MaxValue;
         var sinceFlush = Stopwatch.StartNew();
         try
         {
-            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            while (synchronous ? reader.Read() : await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 if (resultSet.WrittenCount >= limit)
                 {
@@ -324,6 +343,19 @@ public sealed class DatabaseSession : IAsyncDisposable
         {
             await connection.DisposeAsync().ConfigureAwait(false);
             connection = null;
+        }
+    }
+
+    private static void CancelOnServer(DbCommand command)
+    {
+        try
+        {
+            command.Cancel();
+        }
+        catch (Exception exception) when (exception is DbException or InvalidOperationException or ObjectDisposedException)
+        {
+            // The command finished or its connection closed while the cancel was on its way.
+            Trace.TraceWarning($"Could not cancel the command on the server: {exception.Message}");
         }
     }
 

@@ -60,4 +60,35 @@ public sealed class SqlServerLongRunningTests(SqlServerFixture fixture) : IClass
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
         (await session.ExecuteAsync("SELECT 1", ExecutionOptions.Default, _ => { }, CancellationToken.None)).Status.Should().Be(ExecutionStatus.Succeeded);
     }
+
+    [Fact]
+    public async Task Cancelling_stops_a_batch_that_has_already_sent_messages()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+        using var cancellation = new CancellationTokenSource();
+        var firstMessage = new TaskCompletionSource();
+        const string loop = "DECLARE @i int = 0; WHILE @i < 10 BEGIN SET @i += 1; RAISERROR('Run number %d', 0, 1, @i) WITH NOWAIT; WAITFOR DELAY '00:00:02'; END";
+
+        var run = Task.Run(() => session.ExecuteAsync(
+            loop,
+            ExecutionOptions.Default,
+            message =>
+            {
+                if (message.Text.StartsWith("Run number", StringComparison.Ordinal))
+                {
+                    firstMessage.TrySetResult();
+                }
+            },
+            cancellation.Token));
+        await firstMessage.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(500);
+        var stopwatch = Stopwatch.StartNew();
+        await cancellation.CancelAsync();
+        var result = await run;
+
+        result.Status.Should().Be(ExecutionStatus.Cancelled);
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "the server stops the batch rather than the client waiting for it");
+        (await session.ExecuteAsync("SELECT 1", ExecutionOptions.Default, _ => { }, CancellationToken.None)).Status.Should().Be(ExecutionStatus.Succeeded);
+    }
 }

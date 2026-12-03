@@ -114,6 +114,9 @@ public sealed class LocalStoreTests
         (await Search("50%")).Should().Equal("deleted: select * from orders where note like '50%'");
         (await Search("customer", days: 1)).Should().Equal("Sample: select * from customer");
         (await Search("total", days: 100)).Should().ContainSingle("a query run again is listed once, at its latest run");
+        (await store.SearchHistoryAsync(null, now.AddDays(-31), now.AddMinutes(1), 100, [other])).Should().ContainSingle()
+            .Which.Entry.ConnectionId.Should().Be(other);
+        (await store.SearchHistoryAsync(null, now.AddDays(-31), now.AddMinutes(1), 100, [])).Should().BeEmpty();
     }
 
     private sealed class NoPasswordPrompt : IPasswordPrompt

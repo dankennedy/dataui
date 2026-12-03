@@ -175,7 +175,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        if (await dialogs.PickFromHistoryAsync(new HistorySearchViewModel(services.Store)) is { } sql)
+        // Only SQL for the console's dialect: Azure SQL and SQL Server share one, the others do not.
+        var sameDialect = Explorer.Connections.Where(profile => profile.Platform == document.Connection.Platform).Select(profile => profile.Id).ToArray();
+        if (await dialogs.PickFromHistoryAsync(new HistorySearchViewModel(services.Store, sameDialect)) is { } sql)
         {
             document.InsertText(sql);
         }

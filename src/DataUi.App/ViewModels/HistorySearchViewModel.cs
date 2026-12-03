@@ -44,9 +44,13 @@ public sealed partial class HistorySearchViewModel : ObservableObject
     private readonly LocalStore store;
     private int searchVersion;
 
-    public HistorySearchViewModel(LocalStore store, TimeProvider? timeProvider = null)
+    private readonly IReadOnlyCollection<Guid>? connectionIds;
+
+    /// <param name="connectionIds">The connections whose history is searched; all when null.</param>
+    public HistorySearchViewModel(LocalStore store, IReadOnlyCollection<Guid>? connectionIds = null, TimeProvider? timeProvider = null)
     {
         this.store = store;
+        this.connectionIds = connectionIds;
         var today = (timeProvider ?? TimeProvider.System).GetLocalNow().Date;
         FromDate = today.AddMonths(-1);
         ToDate = today;
@@ -97,7 +101,7 @@ public sealed partial class HistorySearchViewModel : ObservableObject
         var from = FromDate is { } fromDay ? new DateTimeOffset(fromDay.Date, TimeZoneInfo.Local.GetUtcOffset(fromDay.Date)) : DateTimeOffset.MinValue;
         var to = ToDate is { } toDay ? new DateTimeOffset(toDay.Date.AddDays(1), TimeZoneInfo.Local.GetUtcOffset(toDay.Date.AddDays(1))) : DateTimeOffset.MaxValue;
         var text = SearchText;
-        var results = await Task.Run(() => store.SearchHistoryAsync(text, from, to, MaxResults));
+        var results = await Task.Run(() => store.SearchHistoryAsync(text, from, to, MaxResults, connectionIds));
         if (version != searchVersion)
         {
             return;

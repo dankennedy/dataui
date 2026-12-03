@@ -345,13 +345,22 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
     /// History started in [<paramref name="from"/>, <paramref name="to"/>), newest first, with the
     /// connection's current name (null once deleted). Every word of <paramref name="text"/> must
     /// appear in the SQL or the connection name. A query run again on the same connection is listed
-    /// once, at its latest run.
+    /// once, at its latest run. With <paramref name="connectionIds"/>, only those connections' history.
     /// </summary>
     public async Task<IReadOnlyList<HistorySearchResult>> SearchHistoryAsync(
-        string? text, DateTimeOffset from, DateTimeOffset to, int limit, CancellationToken cancellationToken = default)
+        string? text, DateTimeOffset from, DateTimeOffset to, int limit,
+        IReadOnlyCollection<Guid>? connectionIds = null, CancellationToken cancellationToken = default)
     {
         var words = (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var connections = connectionIds?.Select(Key).ToArray();
         var filter = new StringBuilder("julianday(h.started_at) >= julianday($from) AND julianday(h.started_at) < julianday($to)");
+        if (connections is not null)
+        {
+            filter.Append(connections.Length == 0
+                ? " AND 0"
+                : $" AND h.connection_id IN ({string.Join(", ", connections.Select((_, index) => $"$c{index}"))})");
+        }
+
         for (var index = 0; index < words.Length; index++)
         {
             filter.Append(CultureInfo.InvariantCulture, $" AND (h.sql LIKE $w{index} ESCAPE '\\' OR c.name LIKE $w{index} ESCAPE '\\')");
@@ -373,6 +382,11 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         command.Parameters.AddWithValue("$from", Timestamp(from));
         command.Parameters.AddWithValue("$to", Timestamp(to));
         command.Parameters.AddWithValue("$limit", limit);
+        for (var index = 0; index < (connections?.Length ?? 0); index++)
+        {
+            command.Parameters.AddWithValue($"$c{index}", connections![index]);
+        }
+
         for (var index = 0; index < words.Length; index++)
         {
             var escaped = words[index].Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
