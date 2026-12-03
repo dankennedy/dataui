@@ -16,6 +16,12 @@ public interface IDialogService : IPasswordPrompt
 
     Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image);
 
+    /// <summary>Shows the restore dialog; true when a restore succeeded.</summary>
+    Task<bool> ShowRestoreAsync(RestoreDialogViewModel restore);
+
+    /// <summary>An Open picker for one file type; the chosen local path, or null if cancelled.</summary>
+    Task<string?> PickOpenFileAsync(string title, string typeName, IReadOnlyList<string> patterns);
+
     /// <summary>Shows the export dialog; true when the user chose to export.</summary>
     Task<bool> ShowExportAsync(ExportDialogViewModel options);
 

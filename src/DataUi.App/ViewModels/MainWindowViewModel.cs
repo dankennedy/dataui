@@ -77,7 +77,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task OpenDefinitionAsync()
     {
-        if (Explorer.SelectedNode is not ObjectNodeViewModel { HasDefinition: true, Profile: { } profile, Database: { } database } node)
+        if (Explorer.SelectedNode is ObjectNodeViewModel { HasDefinition: true } node)
+        {
+            await OpenScriptAsync(node);
+        }
+    }
+
+    /// <summary>Opens the SQL that creates the selected object (a table with its constraints and indexes) in a new console.</summary>
+    [RelayCommand(CanExecute = nameof(IsObjectSelected))]
+    private Task GenerateDdlAsync() =>
+        Explorer.SelectedNode is ObjectNodeViewModel node ? OpenScriptAsync(node) : Task.CompletedTask;
+
+    private bool IsObjectSelected() => Explorer.SelectedNode is ObjectNodeViewModel;
+
+    private async Task OpenScriptAsync(ObjectNodeViewModel node)
+    {
+        if (node is not { Profile: { } profile, Database: { } database })
         {
             return;
         }
@@ -191,6 +206,25 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Documents.Add(diagram);
         SelectedDocument = diagram;
     }
+
+    /// <summary>Restores a dump into a new database on the selected connection.</summary>
+    [RelayCommand(CanExecute = nameof(CanRestore))]
+    private async Task RestoreDatabaseAsync()
+    {
+        if (Explorer.SelectedNode?.Profile is not { } selected
+            || Explorer.Connections.FirstOrDefault(profile => profile.Id == selected.Id) is not { } profile)
+        {
+            return;
+        }
+
+        if (await dialogs.ShowRestoreAsync(new RestoreDialogViewModel(services, dialogs, profile)))
+        {
+            // The new database appears in the explorer and the consoles' pickers.
+            await RefreshAfterSchemaChangeAsync(new SchemaChangedEventArgs(profile, [], databaseListChanged: true));
+        }
+    }
+
+    private bool CanRestore() => Explorer.SelectedNode?.Profile is { Platform: not Core.Connections.DatabasePlatformKind.Sqlite };
 
     private bool HasSelectedDatabase() => Explorer.SelectedNode is { Profile: not null, Database: not null };
 
@@ -307,5 +341,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DeleteConnectionCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
         OpenRelationshipsCommand.NotifyCanExecuteChanged();
+        GenerateDdlCommand.NotifyCanExecuteChanged();
+        RestoreDatabaseCommand.NotifyCanExecuteChanged();
     }
 }

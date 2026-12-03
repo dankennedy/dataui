@@ -102,7 +102,13 @@ public sealed class SqlitePlatform : DatabasePlatformBase
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schemaObject);
-        await using var command = CreateCommand(connection, "SELECT sql || ';' FROM sqlite_schema WHERE type = 'view' AND name = @name");
+        await using var command = CreateCommand(connection, schemaObject.Kind == SchemaObjectKind.Table
+            ? """
+              SELECT sql || ';' FROM sqlite_schema
+              WHERE tbl_name = @name AND type IN ('table', 'index', 'trigger') AND sql IS NOT NULL
+              ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name
+              """
+            : "SELECT sql || ';' FROM sqlite_schema WHERE type = 'view' AND name = @name");
         AddParameter(command, "@name", schemaObject.Name);
         return await ReadDefinitionsAsync(command, 0, cancellationToken).ConfigureAwait(false);
     }

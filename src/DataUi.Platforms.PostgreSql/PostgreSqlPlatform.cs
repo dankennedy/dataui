@@ -4,6 +4,7 @@ using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Restore;
 using DataUi.Core.Schema;
 using Npgsql;
 
@@ -125,9 +126,150 @@ public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlat
         }
     }
 
+    // The database is created first (psql and pg_restore restore into an existing one). Ownership
+    // and grants are skipped for archives, as the dump's roles rarely exist on another server; a
+    // plain dump runs as written, so statements naming missing roles fail and are reported.
+    public override async Task<RestorePlan> CreateRestorePlanAsync(RestoreRequest request, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var profile = request.Profile;
+        var entra = EntraScopes.IsEntra(profile.Authentication);
+        if (entra)
+        {
+            password = (await tokens.GetTokenAsync(profile, EntraScopes.OpenSourceDatabases, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
+        List<string> arguments =
+        [
+            $"--host={profile.Host ?? "localhost"}",
+            $"--port={(profile.Port ?? DefaultPort!.Value).ToString(CultureInfo.InvariantCulture)}",
+            $"--username={profile.Username}",
+            $"--dbname={request.TargetDatabase}",
+        ];
+        if (request.Format == DumpFormat.PostgreSqlArchive)
+        {
+            arguments.AddRange(["--no-owner", "--no-privileges", "--verbose"]);
+            if (request.StopOnFirstError)
+            {
+                arguments.Add("--exit-on-error");
+            }
+
+            arguments.Add(request.FilePath);
+        }
+        else
+        {
+            arguments.AddRange(["--no-psqlrc", "--echo-errors", $"--file={request.FilePath}"]);
+            if (request.StopOnFirstError)
+            {
+                arguments.AddRange(["--set", "ON_ERROR_STOP=1"]);
+            }
+        }
+
+        return new RestorePlan(
+            request.ToolPath,
+            arguments,
+            new Dictionary<string, string>
+            {
+                ["PGPASSWORD"] = password ?? string.Empty,
+                ["PGSSLMODE"] = profile.Encrypt || entra ? "require" : "prefer",
+                ["PGAPPNAME"] = "DataUi restore",
+                ["PGCONNECT_TIMEOUT"] = profile.ConnectTimeoutSeconds.ToString(CultureInfo.InvariantCulture),
+            },
+            StandardInput: null,
+            CreateDatabaseSql: $"CREATE DATABASE \"{request.TargetDatabase.Replace("\"", "\"\"", StringComparison.Ordinal)}\"",
+            []);
+    }
+
+    // CREATE TABLE with columns and inline primary key, unique, check and exclusion constraints, then
+    // foreign keys (so referenced tables can come first), then indexes not behind a constraint.
+    // NOT NULL constraints (stored separately from PostgreSQL 18) are written on their columns.
+    private const string TableScriptSql =
+        """
+        WITH t AS (
+            SELECT c.oid, pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) AS qualified
+            FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+            WHERE n.nspname = @schema AND c.relname = @name AND c.relkind IN ('r', 'p'))
+        SELECT t.qualified, pg_catalog.quote_ident(a.attname), pg_catalog.format_type(a.atttypid, a.atttypmod), a.attnotnull,
+               a.attidentity::text, a.attgenerated::text, pg_catalog.pg_get_expr(d.adbin, d.adrelid)
+        FROM t JOIN pg_catalog.pg_attribute AS a ON a.attrelid = t.oid
+        LEFT JOIN pg_catalog.pg_attrdef AS d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attnum > 0 AND NOT a.attisdropped
+        ORDER BY a.attnum;
+
+        SELECT pg_catalog.quote_ident(k.conname), k.contype::text, pg_catalog.pg_get_constraintdef(k.oid, true)
+        FROM pg_catalog.pg_constraint AS k
+        JOIN pg_catalog.pg_class AS c ON c.oid = k.conrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = @schema AND c.relname = @name AND k.contype IN ('p', 'u', 'c', 'x', 'f')
+        ORDER BY k.contype = 'f', k.contype <> 'p', k.conname;
+
+        SELECT pg_catalog.pg_get_indexdef(i.indexrelid) || ';'
+        FROM pg_catalog.pg_index AS i
+        JOIN pg_catalog.pg_class AS c ON c.oid = i.indrelid JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = @schema AND c.relname = @name
+          AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint AS k WHERE k.conindid = i.indexrelid AND k.contype IN ('p', 'u', 'x'))
+        ORDER BY 1;
+        """;
+
+    private static async Task<string?> GetTableScriptAsync(DbConnection connection, SchemaObject table, CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(connection, TableScriptSql);
+        AddParameter(command, "schema", table.Schema ?? "public");
+        AddParameter(command, "name", table.Name);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        string? qualified = null;
+        var lines = new List<string>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            qualified = reader.GetString(0);
+            var line = $"{reader.GetString(1)} {reader.GetString(2)}";
+            var expression = reader.IsDBNull(6) ? null : reader.GetString(6);
+            line += reader.GetString(4) switch
+            {
+                "a" => " GENERATED ALWAYS AS IDENTITY",
+                "d" => " GENERATED BY DEFAULT AS IDENTITY",
+                _ => string.Empty,
+            };
+            line += reader.GetString(5) == "s" ? $" GENERATED ALWAYS AS ({expression}) STORED" : expression is null ? string.Empty : $" DEFAULT {expression}";
+            lines.Add(line + (reader.GetBoolean(3) ? " NOT NULL" : string.Empty));
+        }
+
+        if (qualified is null)
+        {
+            return null;
+        }
+
+        var after = new System.Text.StringBuilder();
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var constraint = $"CONSTRAINT {reader.GetString(0)} {reader.GetString(2)}";
+            if (reader.GetString(1) == "f")
+            {
+                after.Append(CultureInfo.InvariantCulture, $"\nALTER TABLE {qualified} ADD {constraint};\n");
+            }
+            else
+            {
+                lines.Add(constraint);
+            }
+        }
+
+        await reader.NextResultAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            after.Append('\n').Append(reader.GetString(0)).Append('\n');
+        }
+
+        return $"CREATE TABLE {qualified} (\n    {string.Join(",\n    ", lines)}\n);\n{after}";
+    }
+
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schemaObject);
+        if (schemaObject.Kind == SchemaObjectKind.Table)
+        {
+            return await GetTableScriptAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
+        }
+
         var sql = schemaObject.Kind == SchemaObjectKind.View
             ? """
               SELECT CASE c.relkind WHEN 'm' THEN 'CREATE MATERIALIZED VIEW ' ELSE 'CREATE OR REPLACE VIEW ' END

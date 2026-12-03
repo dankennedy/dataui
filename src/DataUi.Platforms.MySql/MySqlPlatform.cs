@@ -3,6 +3,7 @@ using System.Globalization;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Restore;
 using DataUi.Core.Schema;
 using MySqlConnector;
 
@@ -132,6 +133,49 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
         return true;
     }
 
+    // The mysql client must be given its options file first. It stops at the first error unless
+    // told to carry on (--force); the dump is fed to its standard input.
+    public override async Task<RestorePlan> CreateRestorePlanAsync(RestoreRequest request, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var profile = request.Profile;
+        var entra = EntraScopes.IsEntra(profile.Authentication);
+        if (entra)
+        {
+            password = (await tokens.GetTokenAsync(profile, EntraScopes.OpenSourceDatabases, cancellationToken).ConfigureAwait(false)).Token;
+        }
+
+        var escaped = (password ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        var options = WriteSecretFile($"[client]\npassword=\"{escaped}\"\n", ".cnf");
+        List<string> arguments =
+        [
+            $"--defaults-extra-file={options}",
+            $"--host={profile.Host ?? "localhost"}",
+            $"--port={(profile.Port ?? DefaultPort!.Value).ToString(CultureInfo.InvariantCulture)}",
+            $"--user={profile.Username}",
+            $"--database={request.TargetDatabase}",
+            "--default-character-set=utf8mb4",
+            $"--ssl-mode={(profile.Encrypt || entra ? "REQUIRED" : "PREFERRED")}",
+        ];
+        if (entra)
+        {
+            arguments.Add("--enable-cleartext-plugin");
+        }
+
+        if (!request.StopOnFirstError)
+        {
+            arguments.Add("--force");
+        }
+
+        return new RestorePlan(
+            request.ToolPath,
+            arguments,
+            new Dictionary<string, string>(),
+            StandardInput: request.FilePath,
+            CreateDatabaseSql: $"CREATE DATABASE `{request.TargetDatabase.Replace("`", "``", StringComparison.Ordinal)}`",
+            [options]);
+    }
+
     // SHOW CREATE takes no parameters, so the name is quoted as an identifier. The statement column
     // is the second for views and the third for routines, and is NULL without permission to see it.
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
@@ -140,6 +184,7 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
         var (keyword, ordinal) = schemaObject.Kind switch
         {
             SchemaObjectKind.View => ("VIEW", 1),
+            SchemaObjectKind.Table => ("TABLE", 1),
             SchemaObjectKind.Procedure => ("PROCEDURE", 2),
             _ => ("FUNCTION", 2),
         };

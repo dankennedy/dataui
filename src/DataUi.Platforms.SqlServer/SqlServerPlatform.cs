@@ -4,6 +4,7 @@ using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
 using DataUi.Core.Platforms;
+using DataUi.Core.Restore;
 using DataUi.Core.Schema;
 using Microsoft.Data.SqlClient;
 
@@ -92,6 +93,34 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
         WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V', 'IF', 'TF')
         """;
 
+    // SqlPackage creates the database itself (on Azure SQL, at the default service tier). The
+    // password or access token goes in a response file, never on the command line.
+    public override async Task<RestorePlan> CreateRestorePlanAsync(RestoreRequest request, string? password, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var profile = request.Profile;
+        var host = profile.Host ?? "localhost";
+        var credentials = EntraScopes.IsEntra(profile.Authentication)
+            ? $"/AccessToken:{(await tokens.GetTokenAsync(profile, EntraScopes.AzureSql, cancellationToken).ConfigureAwait(false)).Token}"
+            : $"/TargetUser:{profile.Username}\n/TargetPassword:{password}";
+        var responseFile = WriteSecretFile(credentials + "\n", ".rsp");
+        return new RestorePlan(
+            request.ToolPath,
+            [
+                "/Action:Import",
+                $"/SourceFile:{request.FilePath}",
+                $"/TargetServerName:{(profile.Port is { } port ? $"{host},{port.ToString(CultureInfo.InvariantCulture)}" : host)}",
+                $"/TargetDatabaseName:{request.TargetDatabase}",
+                $"/TargetEncryptConnection:{(profile.Encrypt ? "Mandatory" : "Optional")}",
+                $"/TargetTrustServerCertificate:{profile.TrustServerCertificate}",
+                $"@{responseFile}",
+            ],
+            new Dictionary<string, string>(),
+            StandardInput: null,
+            CreateDatabaseSql: null,
+            [responseFile]);
+    }
+
     public override async Task<DbConnection> OpenAsync(
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
     {
@@ -144,6 +173,15 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schemaObject);
+        if (schemaObject.Kind == SchemaObjectKind.Table)
+        {
+            await using var script = CreateCommand(connection, SqlServerTableScript.Sql);
+            AddParameter(script, "@schema", schemaObject.Schema ?? "dbo");
+            AddParameter(script, "@name", schemaObject.Name);
+            await using var reader = await script.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await SqlServerTableScript.ReadAsync(reader, schemaObject.Schema ?? "dbo", schemaObject.Name, cancellationToken).ConfigureAwait(false);
+        }
+
         await using var command = CreateCommand(connection, "SELECT OBJECT_DEFINITION(OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name)))");
         AddParameter(command, "@schema", schemaObject.Schema ?? "dbo");
         AddParameter(command, "@name", schemaObject.Name);
