@@ -214,6 +214,21 @@ public sealed class RelationshipDiagram : Control
 
     private Point ToDiagram(Point point) => new((point.X - pan.X) / zoom, (point.Y - pan.Y) / zoom);
 
+    /// <summary>Where a point in the diagram appears in this control, at the current zoom and pan.</summary>
+    public Point ToScreen(Point diagramPoint) => new((diagramPoint.X * zoom) + pan.X, (diagramPoint.Y * zoom) + pan.Y);
+
+    /// <summary>Where a relationship's connector starts and ends, in diagram coordinates; null if either table is hidden.</summary>
+    public (Point Start, Point End)? ConnectorOf(SchemaRelationship edge)
+    {
+        ArgumentNullException.ThrowIfNull(edge);
+        var nodes = diagram?.Nodes.ToDictionary(node => node.Table);
+        return nodes is not null
+            && diagram!.Graph!.Find(edge.FromSchema, edge.FromTable) is { } from && nodes.TryGetValue(from, out var fromNode)
+            && diagram.Graph.Find(edge.ToSchema, edge.ToTable) is { } to && nodes.TryGetValue(to, out var toNode)
+                ? Connector(edge, fromNode, toNode).Ends
+                : null;
+    }
+
     private Rect? ContentBounds()
     {
         var nodes = diagram!.Nodes;
@@ -337,29 +352,8 @@ public sealed class RelationshipDiagram : Control
     // A curve from the referencing column's side to the referenced column, with an arrowhead.
     private void DrawEdge(DrawingContext context, SchemaRelationship edge, DiagramNode from, DiagramNode to, DiagramPalette palette)
     {
-        var fromBox = new Rect(diagram!.PositionOf(from.Table), from.Size);
-        var toBox = new Rect(diagram.PositionOf(to.Table), to.Size);
-        var fromY = fromBox.Y + RowMiddle(from, edge.FromColumns[0]);
-        var toY = toBox.Y + RowMiddle(to, edge.ToColumns[0]);
+        var ((start, end), startControl, endControl) = Connector(edge, from, to);
         var pen = edge.IsInferred ? palette.InferredPen : palette.EdgePen;
-        Point start, end, startControl, endControl;
-        if (from.Table == to.Table)
-        {
-            start = new Point(fromBox.Right, fromY);
-            end = new Point(fromBox.Right, toY + (Math.Abs(toY - fromY) < 1 ? 10 : 0));
-            startControl = start + new Vector(CurveReach, 0);
-            endControl = end + new Vector(CurveReach, 0);
-        }
-        else
-        {
-            var rightwards = toBox.Center.X >= fromBox.Center.X;
-            start = new Point(rightwards ? fromBox.Right : fromBox.Left, fromY);
-            end = new Point(rightwards ? toBox.Left : toBox.Right, toY);
-            var direction = rightwards ? 1 : -1;
-            startControl = start + new Vector(CurveReach * direction, 0);
-            endControl = end - new Vector(CurveReach * direction, 0);
-        }
-
         var geometry = new StreamGeometry();
         using (var stream = geometry.Open())
         {
@@ -385,6 +379,34 @@ public sealed class RelationshipDiagram : Control
         }
 
         context.DrawGeometry(edge.IsInferred ? palette.Muted : palette.Edge, null, arrow);
+    }
+
+    // Connectors are worked out from where the tables are now, so they follow a table as it is dragged.
+    private ((Point Start, Point End) Ends, Point StartControl, Point EndControl) Connector(SchemaRelationship edge, DiagramNode from, DiagramNode to)
+    {
+        var fromBox = new Rect(diagram!.PositionOf(from.Table), from.Size);
+        var toBox = new Rect(diagram.PositionOf(to.Table), to.Size);
+        var fromY = fromBox.Y + RowMiddle(from, edge.FromColumns[0]);
+        var toY = toBox.Y + RowMiddle(to, edge.ToColumns[0]);
+        Point start, end, startControl, endControl;
+        if (from.Table == to.Table)
+        {
+            start = new Point(fromBox.Right, fromY);
+            end = new Point(fromBox.Right, toY + (Math.Abs(toY - fromY) < 1 ? 10 : 0));
+            startControl = start + new Vector(CurveReach, 0);
+            endControl = end + new Vector(CurveReach, 0);
+        }
+        else
+        {
+            var rightwards = toBox.Center.X >= fromBox.Center.X;
+            start = new Point(rightwards ? fromBox.Right : fromBox.Left, fromY);
+            end = new Point(rightwards ? toBox.Left : toBox.Right, toY);
+            var direction = rightwards ? 1 : -1;
+            startControl = start + new Vector(CurveReach * direction, 0);
+            endControl = end - new Vector(CurveReach * direction, 0);
+        }
+
+        return ((start, end), startControl, endControl);
     }
 
     private static double RowMiddle(DiagramNode node, string column) =>

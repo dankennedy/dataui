@@ -338,6 +338,22 @@ public sealed class MainWindowTests
         diagram.PositionOf(customer.Table).X.Should().BeGreaterThan(diagram.PositionOf(diagram.Graph!.Find(null, "orders")!).X, "referenced tables go to the right");
         SaveFrame(window, "main-window-relationships.png");
 
+        // Dragging a table moves it, and its connector follows while the other end stays put.
+        var note = diagram.Graph.Find(null, "note")!;
+        var noteEdge = diagram.Edges.Single(edge => edge.FromTable == "note");
+        var connectorBefore = canvas.ConnectorOf(noteEdge)!.Value;
+        var noteBefore = diagram.PositionOf(note);
+        var grab = canvas.ToScreen(noteBefore + new Vector(12, 12));
+        window.MouseDown(canvas.TranslatePoint(grab, window)!.Value, MouseButton.Left, RawInputModifiers.None);
+        window.MouseMove(canvas.TranslatePoint(grab + new Vector(0, 150), window)!.Value, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(canvas.TranslatePoint(grab + new Vector(0, 150), window)!.Value, MouseButton.Left, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        var moved = 150 / canvas.Zoom;
+        diagram.PositionOf(note).Y.Should().BeApproximately(noteBefore.Y + moved, 0.5);
+        var connectorAfter = canvas.ConnectorOf(noteEdge)!.Value;
+        connectorAfter.Start.Y.Should().BeApproximately(connectorBefore.Start.Y + moved, 0.5, "the connector leaves the dragged table's customer_id row");
+        connectorAfter.End.Should().Be(connectorBefore.End, "the referenced table did not move");
+
         diagram.SelectedDisplay = DiagramDisplayOption.All[0];
         diagram.Nodes.Should().OnlyContain(node => node.Rows.Count == 0);
         diagram.Nodes.Single(node => node.Table.Name == "customer").HasHeaderToggle.Should().BeTrue();
