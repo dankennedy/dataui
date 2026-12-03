@@ -118,6 +118,30 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         }
     }
 
+    /// <summary>
+    /// The current database's schema for completion, from memory or the local cache (introspected
+    /// once if never loaded); null without a database or if it cannot be loaded.
+    /// </summary>
+    public async Task<DataUi.Core.Schema.DatabaseSchema?> GetCompletionSchemaAsync()
+    {
+        if ((session?.Database ?? SelectedDatabase) is not { } database)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Task.Run(() => services.Schema.GetSchemaAsync(Connection, database, refresh: false, CancellationToken.None));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // Completion is a convenience; a schema that cannot load just offers nothing.
+            return null;
+        }
+    }
+
+    public bool PlatformHasSchemas => services.Platforms.Get(Connection.Platform).HasSchemas;
+
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }
 

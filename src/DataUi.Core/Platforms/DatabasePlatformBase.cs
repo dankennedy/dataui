@@ -45,7 +45,8 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     /// <summary>
     /// Lists objects in the current database. Columns, in order: schema (nullable), name, and a
-    /// kind code: <c>T</c> table, <c>V</c> view, <c>P</c> procedure, <c>F</c> function.
+    /// kind code: <c>T</c> table, <c>V</c> view, <c>P</c> procedure, <c>F</c> function, <c>R</c> function
+    /// returning rows.
     /// </summary>
     protected abstract string ObjectsSql { get; }
 
@@ -111,6 +112,7 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
                     "T" => SchemaObjectKind.Table,
                     "V" => SchemaObjectKind.View,
                     "P" => SchemaObjectKind.Procedure,
+                    "R" => SchemaObjectKind.TableFunction,
                     _ => SchemaObjectKind.Function,
                 };
                 IReadOnlyList<SchemaColumn> columns = columnsByObject.TryGetValue((schema, name), out var found)
