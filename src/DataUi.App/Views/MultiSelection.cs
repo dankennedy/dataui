@@ -18,6 +18,10 @@ public sealed class MultiSelection : IBackgroundRenderer
 {
     private readonly TextEditor editor;
     private readonly List<(TextAnchor Start, TextAnchor End)> ranges = [];
+
+    // The word Ctrl+D selected from a bare caret; matching stays to whole words only from there.
+    private (int Start, int End)? selectedWord;
+    private bool wholeWords;
     private bool editing;
 
     public MultiSelection(TextEditor editor)
@@ -67,7 +71,9 @@ public sealed class MultiSelection : IBackgroundRenderer
 
     /// <summary>
     /// Adds the next occurrence after the last one selected, wrapping round; with nothing selected,
-    /// first selects the word at the caret. Matching ignores case, and identifiers match whole words.
+    /// first selects the word at the caret. Matching ignores case. As in VS Code, a word Ctrl+D picked
+    /// from the caret matches whole words only, while text the user selected matches anywhere, so
+    /// selecting "Waypoint" also finds it inside WaypointJobEntry.
     /// </summary>
     public void SelectNext()
     {
@@ -83,15 +89,19 @@ public sealed class MultiSelection : IBackgroundRenderer
                 }
 
                 editor.Select(start, end - start);
+                selectedWord = (start, end);
                 return;
             }
 
-            Add(editor.SelectionStart, editor.SelectionStart + editor.SelectionLength);
+            var selection = (editor.SelectionStart, editor.SelectionStart + editor.SelectionLength);
+            wholeWords = selectedWord == selection;
+            selectedWord = null;
+            Add(selection.Item1, selection.Item2);
         }
 
         var (lastStart, lastEnd) = (ranges[^1].Start.Offset, ranges[^1].End.Offset);
         var target = document.GetText(lastStart, lastEnd - lastStart);
-        var wholeWord = target.All(IsWordChar);
+        var wholeWord = wholeWords && target.All(IsWordChar);
         var text = document.Text;
         foreach (var from in new[] { lastEnd, 0 })
         {

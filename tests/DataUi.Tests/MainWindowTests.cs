@@ -492,6 +492,31 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_D_on_text_the_user_selected_finds_it_inside_longer_names_too()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, view) = await OpenConsoleEditorAsync(environment);
+        editor.Text = "SELECT * FROM dbo.WaypointJobEntry wje INNER JOIN dbo.Waypoint w ON wje.WaypointJobEntryId = w.WaypointJobEntryId";
+        editor.Select("SELECT * FROM dbo.".Length, "Waypoint".Length);
+        editor.TextArea.Focus();
+
+        for (var press = 0; press < 5; press++)
+        {
+            window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        }
+
+        view.MultiSelection.Ranges.Should().HaveCount(4, "every Waypoint, including inside WaypointJobEntry and WaypointJobEntryId");
+        view.MultiSelection.Ranges.Should().OnlyContain(range => editor.Document.GetText(range.Offset, range.Length) == "Waypoint");
+        foreach (var character in "Stop")
+        {
+            window.KeyTextInput(character.ToString());
+        }
+
+        editor.Text.Should().Be("SELECT * FROM dbo.StopJobEntry wje INNER JOIN dbo.Stop w ON wje.StopJobEntryId = w.StopJobEntryId");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Ctrl_R_opens_find_and_replace()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
