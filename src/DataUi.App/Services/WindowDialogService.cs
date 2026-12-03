@@ -33,6 +33,22 @@ public sealed class WindowDialogService(Func<Window?> owner) : IDialogService
             return file?.TryGetLocalPath();
         });
 
+    public Task<bool> ShowExportAsync(ExportDialogViewModel options) =>
+        OnUiThread(async window => await new ExportWindow { DataContext = options }.ShowDialog<bool?>(window) == true);
+
+    public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
+        OnUiThread(async window =>
+        {
+            var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = title,
+                SuggestedFileName = suggestedFileName,
+                DefaultExtension = extension.TrimStart('.'),
+                FileTypeChoices = [new FilePickerFileType(typeName) { Patterns = [$"*{extension}"] }],
+            });
+            return file?.TryGetLocalPath();
+        });
+
     public Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image) =>
         OnUiThread(async window =>
         {

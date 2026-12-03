@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using DataUi.Core.Connections;
+using DataUi.Core.Export;
 using DataUi.Core.Platforms;
 using DataUi.Core.Results;
 using DataUi.Core.Storage;
@@ -52,15 +53,83 @@ public sealed class DatabaseSession : IAsyncDisposable
     /// Called on the reader thread as each result set starts, before its rows arrive, so callers can
     /// show rows while they stream in.
     /// </param>
-    public async Task<ExecutionResult> ExecuteAsync(
+    public Task<ExecutionResult> ExecuteAsync(
         string sql,
         ExecutionOptions options,
         Action<ExecutionMessage> onMessage,
         CancellationToken cancellationToken,
         Action<ResultSet>? onResultSet = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(options);
+        var resultSets = new List<ResultSet>();
+        return RunBatchAsync(
+            sql,
+            onMessage,
+            resultSets,
+            () => CountRows(resultSets),
+            async (reader, index, synchronous, report, token) =>
+            {
+                var resultSet = CreateResultSet(reader, index, platform);
+                resultSets.Add(resultSet);
+                onResultSet?.Invoke(resultSet);
+                await ReadRowsAsync(reader, resultSet, options.RowLimit, synchronous, token).ConfigureAwait(false);
+                resultSet.MarkComplete();
+                report(ExecutionMessage.Info(resultSet.HasMoreRows
+                    ? $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows fetched (limit reached; more rows available)."
+                    : $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows."));
+                return resultSet.RowCount;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="sql"/> and writes every row of each result to a file (no row limit):
+    /// the first to <paramref name="path"/>, later ones to name-2, name-3 and so on.
+    /// </summary>
+    /// <param name="onProgress">Called on the reader thread with the total rows written so far, every thousand rows.</param>
+    public Task<ExecutionResult> ExportAsync(
+        string sql, string path, ExportOptions options, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken,
+        Action<long>? onProgress = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(options);
+        long exported = 0;
+        return RunBatchAsync(
+            sql,
+            onMessage,
+            [],
+            () => Interlocked.Read(ref exported),
+            async (reader, index, synchronous, report, token) =>
+            {
+                var file = ResultExporter.PathFor(path, index);
+                long before = Interlocked.Read(ref exported);
+                var rows = await ResultExporter.WriteAsync(
+                    reader, file, options, platform, synchronous,
+                    written =>
+                    {
+                        Interlocked.Exchange(ref exported, before + written);
+                        onProgress?.Invoke(before + written);
+                    },
+                    token).ConfigureAwait(false);
+                Interlocked.Exchange(ref exported, before + rows);
+                onProgress?.Invoke(before + rows);
+                report(ExecutionMessage.Info($"Result {index + 1}: {rows:N0} rows exported to {file}"));
+                return rows;
+            },
+            cancellationToken);
+    }
+
+    // Runs a batch under the session's gate with history, live messages, cancellation and error
+    // reporting; <paramref name="consume"/> handles each result that has columns.
+    private async Task<ExecutionResult> RunBatchAsync(
+        string sql,
+        Action<ExecutionMessage> onMessage,
+        List<ResultSet> resultSets,
+        Func<long> rowsSoFar,
+        ResultConsumer consume,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentNullException.ThrowIfNull(onMessage);
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -69,8 +138,6 @@ public sealed class DatabaseSession : IAsyncDisposable
         // Recorded before it runs, so a query that hangs or is killed is still in history.
         var historyId = await RecordStartAsync(sql, startedAt).ConfigureAwait(false);
         var stopwatch = Stopwatch.StartNew();
-        var resultSets = new List<ResultSet>();
-        long rowsFetched = 0;
         ExecutionResult result;
 
         // Platforms may report errors as messages while the batch runs (SQL Server does, so they
@@ -90,28 +157,28 @@ public sealed class DatabaseSession : IAsyncDisposable
         {
             var open = await EnsureOpenAsync(onMessage, cancellationToken).ConfigureAwait(false);
             using var messages = platform.SubscribeToMessages(open, Report);
-            rowsFetched = await RunAsync(open, sql, options, resultSets, Report, onResultSet, cancellationToken).ConfigureAwait(false);
+            var rows = await RunAsync(open, sql, Report, consume, cancellationToken).ConfigureAwait(false);
             Database = NullIfEmpty(open.Database) ?? Database;
             result = firstError is null
-                ? new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database)
-                : new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rowsFetched, firstError, Database);
+                ? new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rows, null, Database)
+                : new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rows, firstError, Database);
         }
         catch (Exception exception) when (IsCancellation(exception, cancellationToken))
         {
             onMessage(ExecutionMessage.Warning("Execution cancelled."));
-            result = new(ExecutionStatus.Cancelled, resultSets, stopwatch.Elapsed, CountRows(resultSets), null, Database);
+            result = new(ExecutionStatus.Cancelled, resultSets, stopwatch.Elapsed, rowsSoFar(), null, Database);
         }
         catch (DbException exception)
         {
             var description = platform.DescribeError(exception);
             onMessage(ExecutionMessage.Error(description));
-            result = new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, CountRows(resultSets), description, Database);
+            result = new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rowsSoFar(), description, Database);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            // Sign-in failures (Entra, Azure CLI not logged in) surface as non-DbException types.
+            // Sign-in failures (Entra, Azure CLI not logged in) and file errors surface as non-DbException types.
             onMessage(ExecutionMessage.Error(exception.Message));
-            result = new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, CountRows(resultSets), exception.Message, Database);
+            result = new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rowsSoFar(), exception.Message, Database);
         }
         finally
         {
@@ -126,6 +193,9 @@ public sealed class DatabaseSession : IAsyncDisposable
         await RecordCompletionAsync(historyId, result).ConfigureAwait(false);
         return result;
     }
+
+    /// <summary>Handles one result: reads its rows and returns how many.</summary>
+    private delegate Task<long> ResultConsumer(DbDataReader reader, int index, bool synchronous, Action<ExecutionMessage> report, CancellationToken cancellationToken);
 
     /// <summary>Points the session at another database, reopening it if the server will not switch in place.</summary>
     public async Task ChangeDatabaseAsync(string database, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
@@ -196,10 +266,8 @@ public sealed class DatabaseSession : IAsyncDisposable
     private async Task<long> RunAsync(
         DbConnection open,
         string sql,
-        ExecutionOptions options,
-        List<ResultSet> resultSets,
         Action<ExecutionMessage> onMessage,
-        Action<ResultSet>? onResultSet,
+        ResultConsumer consume,
         CancellationToken cancellationToken)
     {
         await using var command = open.CreateCommand();
@@ -214,6 +282,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         long rowsFetched = 0;
+        var results = 0;
         int recordsAffected;
         var reader = synchronous
             ? command.ExecuteReader()
@@ -227,15 +296,7 @@ public sealed class DatabaseSession : IAsyncDisposable
                     continue;
                 }
 
-                var resultSet = CreateResultSet(reader, resultSets.Count, platform);
-                resultSets.Add(resultSet);
-                onResultSet?.Invoke(resultSet);
-                await ReadRowsAsync(reader, resultSet, options.RowLimit, synchronous, cancellationToken).ConfigureAwait(false);
-                resultSet.MarkComplete();
-                rowsFetched += resultSet.RowCount;
-                onMessage(ExecutionMessage.Info(resultSet.HasMoreRows
-                    ? $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows fetched (limit reached; more rows available)."
-                    : $"Result {resultSet.Index + 1}: {resultSet.RowCount:N0} rows."));
+                rowsFetched += await consume(reader, results++, synchronous, onMessage, cancellationToken).ConfigureAwait(false);
             }
             while (synchronous ? reader.NextResult() : await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
 

@@ -387,6 +387,79 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_E_exports_the_selected_query_to_csv_with_every_row()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
+        var exportPath = Path.Combine(environment.Directory, "exports", "orders.csv");
+        ExportDialogViewModel? shown = null;
+        var dialogs = new FakeDialogService
+        {
+            ShowExport = export =>
+            {
+                shown = export;
+                export.SelectedFormat = ExportFormatOption.All[2];
+                export.FilePath.Should().EndWith(".jsonl", "the extension follows the format");
+                export.SelectedFormat = ExportFormatOption.All[0];
+                export.FilePath = exportPath;
+                return export.Accept();
+            },
+        };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedConsole!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "select 1;\nselect order_id, note from orders";
+        editor.Select("select 1;\n".Length, editor.Text.Length - "select 1;\n".Length);
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.E, RawInputModifiers.Control);
+        await WaitUntil(() => File.Exists(exportPath) && !document.IsExecuting);
+
+        shown!.Options.Should().Be(new Core.Export.ExportOptions(Core.Export.ExportFormat.Csv, IncludeHeaders: true, QuoteAll: false));
+        var lines = await File.ReadAllLinesAsync(exportPath);
+        lines.Should().HaveCount(1_001, "the console's 500-row limit does not apply to exports");
+        lines[0].Should().Be("order_id,note");
+        document.Messages.Messages.Should().Contain(message => message.Text.StartsWith("Exported 1,000 rows in", StringComparison.Ordinal));
+        document.ExportStatus.Should().Be("Exported 1,000 rows");
+        Dispatcher.UIThread.RunJobs();
+        window.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ExportStatusText").Text.Should().Be("Exported 1,000 rows");
+        window.Close();
+    }
+
+    [Fact]
+    public void The_export_dialog_suggests_a_timestamped_csv_in_documents_by_default()
+    {
+        var export = new ExportDialogViewModel(new FakeDialogService(), "sales", new FixedTime(new DateTimeOffset(2026, 12, 3, 14, 5, 9, TimeSpan.Zero)));
+
+        export.FilePath.Should().EndWith("sales.20261203-140509.csv");
+        export.IsDelimited.Should().BeTrue();
+        export.SelectedFormat = ExportFormatOption.All[2];
+        export.IsDelimited.Should().BeFalse("headers and quoting do not apply to JSON Lines");
+        export.FilePath = "relative.csv";
+        export.Accept().Should().BeFalse();
+        export.Error.Should().Be("Enter the full path of the file to write.");
+    }
+
+    [AvaloniaFact]
+    public void The_export_dialog_renders()
+    {
+        var window = new ExportWindow { DataContext = new ExportDialogViewModel(new FakeDialogService(), "sales") };
+        window.Show();
+        SaveFrame(window, "export-dialog.png");
+        window.Close();
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+    }
+
+    [AvaloniaFact]
     public async Task The_messages_tab_clear_button_removes_every_message()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
@@ -564,6 +637,13 @@ public sealed class MainWindowTests
             Clipboard.Add(image.PixelSize);
             return Task.CompletedTask;
         }
+
+        public Func<ExportDialogViewModel, bool> ShowExport { get; set; } = _ => false;
+
+        public Task<bool> ShowExportAsync(ExportDialogViewModel options) => Task.FromResult(ShowExport(options));
+
+        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
+            Task.FromResult<string?>(null);
 
         public Task CopyTextAsync(string text)
         {

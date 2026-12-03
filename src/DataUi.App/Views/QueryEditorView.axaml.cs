@@ -28,6 +28,7 @@ public sealed partial class QueryEditorView : UserControl
     {
         InitializeComponent();
         RunButton.Click += (_, _) => ExecuteCurrent();
+        ExportButton.Click += (_, _) => ExportCurrent();
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
@@ -225,6 +226,12 @@ public sealed partial class QueryEditorView : UserControl
             swallowNextTextInput = true;
             e.Handled = true;
         }
+        else if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.E || e.Key == Key.E))
+        {
+            swallowNextTextInput = false;
+            ExportCurrent();
+            e.Handled = true;
+        }
         else if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
         {
             swallowNextTextInput = false;
@@ -266,6 +273,16 @@ public sealed partial class QueryEditorView : UserControl
 
     // Selection if there is one, otherwise the whole console; statement-under-caret detection
     // arrives with the per-dialect statement splitter (plan 001, phase 2).
+    // Ctrl+E exports what Alt+X would run: the highlighted text, or the whole console.
+    private void ExportCurrent()
+    {
+        var sql = Editor.SelectionLength > 0 ? Editor.SelectedText : Editor.Text;
+        if (DataContext is QueryDocumentViewModel document && document.ExportCommand.CanExecute(sql))
+        {
+            document.ExportCommand.Execute(sql);
+        }
+    }
+
     private void ExecuteCurrent()
     {
         if (DataContext is not QueryDocumentViewModel document)

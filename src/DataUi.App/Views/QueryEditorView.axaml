@@ -12,6 +12,9 @@
         <Button x:Name="RunButton" Classes="toolbar" ToolTip.Tip="Execute the highlighted text, or the whole console (Alt+X)">
           <PathIcon Classes="glyph" Foreground="#2E9E4F" Data="{StaticResource IconRun}" />
         </Button>
+        <Button x:Name="ExportButton" Classes="toolbar" ToolTip.Tip="Export the highlighted text, or the whole console, to a file (Ctrl+E)">
+          <PathIcon Classes="glyph" Data="{StaticResource IconExport}" />
+        </Button>
         <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">
           <PathIcon Classes="glyph" Data="{StaticResource IconStop}" />
         </Button>
@@ -32,6 +35,7 @@
         </ComboBox>
         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsExecuting}"
                      Width="80" MinWidth="0" Margin="8,0" VerticalAlignment="Center" />
+        <TextBlock x:Name="ExportStatusText" Text="{Binding ExportStatus}" VerticalAlignment="Center" Opacity="0.75" />
       </StackPanel>
     </Border>
     <Grid x:Name="EditorArea" ColumnDefinitions="*,Auto,Auto">

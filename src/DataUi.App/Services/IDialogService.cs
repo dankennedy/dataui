@@ -16,6 +16,12 @@ public interface IDialogService : IPasswordPrompt
 
     Task CopyImageAsync(Avalonia.Media.Imaging.Bitmap image);
 
+    /// <summary>Shows the export dialog; true when the user chose to export.</summary>
+    Task<bool> ShowExportAsync(ExportDialogViewModel options);
+
+    /// <summary>A Save As picker for one file type; the chosen local path, or null if cancelled.</summary>
+    Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension);
+
     Task CopyTextAsync(string text);
 
     /// <summary>Shows the query history search; the chosen SQL, or null if cancelled.</summary>
