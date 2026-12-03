@@ -28,7 +28,11 @@ public interface ISchemaCache
 
 public interface IQueryHistoryStore
 {
-    Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default);
+    /// <summary>Records an entry; returns its id for <see cref="CompleteAsync"/>.</summary>
+    Task<long> AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default);
+
+    /// <summary>Records how a run that was added when it started finished.</summary>
+    Task CompleteAsync(long id, string? database, TimeSpan duration, long rowsFetched, ExecutionStatus status, string? errorMessage, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<QueryHistoryEntry>> GetRecentAsync(int count, CancellationToken cancellationToken = default);
 

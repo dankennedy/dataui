@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DataUi.Core.Execution;
 using DataUi.Core.Results;
 
@@ -12,7 +13,7 @@ public abstract partial class OutputTabViewModel : ObservableObject
     public partial string Header { get; protected set; } = string.Empty;
 }
 
-public sealed class MessagesTabViewModel : OutputTabViewModel
+public sealed partial class MessagesTabViewModel : OutputTabViewModel
 {
     // Bounded so a long-lived console cannot grow without limit.
     private const int MaxMessages = 5_000;
@@ -29,6 +30,9 @@ public sealed class MessagesTabViewModel : OutputTabViewModel
             Messages.RemoveAt(0);
         }
     }
+
+    [RelayCommand]
+    private void Clear() => Messages.Clear();
 }
 
 /// <summary>A result set shown while it streams: <see cref="Sync"/> exposes newly fetched rows to the grid.</summary>

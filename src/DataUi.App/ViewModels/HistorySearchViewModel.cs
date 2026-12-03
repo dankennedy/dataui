@@ -29,7 +29,7 @@ public sealed class HistoryItemViewModel(HistorySearchResult result)
         }
     }
 
-    public bool Failed => Entry.Status != ExecutionStatus.Succeeded;
+    public bool Failed => Entry.Status is ExecutionStatus.Failed or ExecutionStatus.Cancelled;
 }
 
 /// <summary>

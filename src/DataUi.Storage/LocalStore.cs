@@ -268,7 +268,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default)
+    public async Task<long> AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -277,6 +277,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
             """
             INSERT INTO query_history (connection_id, database, sql, started_at, duration_ms, rows_fetched, status, error)
             VALUES ($connection, $db, $sql, $started, $duration, $rows, $status, $error)
+            RETURNING id
             """);
         command.Parameters.AddWithValue("$connection", Key(entry.ConnectionId));
         command.Parameters.AddWithValue("$db", (object?)entry.Database ?? DBNull.Value);
@@ -286,6 +287,26 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         command.Parameters.AddWithValue("$rows", entry.RowsFetched);
         command.Parameters.AddWithValue("$status", (int)entry.Status);
         command.Parameters.AddWithValue("$error", (object?)entry.ErrorMessage ?? DBNull.Value);
+        return (long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+    }
+
+    public async Task CompleteAsync(
+        long id, string? database, TimeSpan duration, long rowsFetched, ExecutionStatus status, string? errorMessage, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            UPDATE query_history
+            SET database = coalesce($db, database), duration_ms = $duration, rows_fetched = $rows, status = $status, error = $error
+            WHERE id = $id
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$db", (object?)database ?? DBNull.Value);
+        command.Parameters.AddWithValue("$duration", (long)duration.TotalMilliseconds);
+        command.Parameters.AddWithValue("$rows", rowsFetched);
+        command.Parameters.AddWithValue("$status", (int)status);
+        command.Parameters.AddWithValue("$error", (object?)errorMessage ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
