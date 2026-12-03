@@ -15,7 +15,19 @@
     </TabControl.ItemTemplate>
     <TabControl.DataTemplates>
       <DataTemplate DataType="vm:MessagesTabViewModel">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Padding="4,2">
+            <Button Classes="toolbar" HorizontalAlignment="Right" ToolTip.Tip="Clear messages"
+                    Command="{Binding ClearCommand}">
+              <PathIcon Classes="glyph" Data="{StaticResource IconDelete}" />
+            </Button>
+          </Border>
         <ListBox ItemsSource="{Binding Messages}" FontFamily="{StaticResource CodeFontFamily}" FontSize="12">
+          <ListBox.ContextMenu>
+            <ContextMenu>
+              <MenuItem Header="Clear" Command="{Binding ClearCommand}" />
+            </ContextMenu>
+          </ListBox.ContextMenu>
           <ListBox.ItemTemplate>
             <DataTemplate DataType="exec:ExecutionMessage">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -27,6 +39,7 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        </DockPanel>
       </DataTemplate>
       <DataTemplate DataType="vm:ResultTabViewModel">
         <views:ResultsGridView Result="{Binding}" />

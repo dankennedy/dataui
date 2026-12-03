@@ -203,6 +203,28 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task The_messages_tab_clear_button_removes_every_message()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        document.ExecuteCommand.Execute("select 1");
+        await WaitUntil(() => !document.IsExecuting);
+        document.SelectedOutputTab = document.Messages;
+        Dispatcher.UIThread.RunJobs();
+        document.Messages.Messages.Should().NotBeEmpty();
+
+        var clear = window.GetVisualDescendants().OfType<Button>().Single(button => ToolTip.GetTip(button) as string == "Clear messages");
+        clear.Command!.Execute(clear.CommandParameter);
+
+        document.Messages.Messages.Should().BeEmpty();
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
