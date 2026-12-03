@@ -30,6 +30,19 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
         FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE()
         """;
 
+    protected override string PrimaryKeysSql =>
+        """
+        SELECT NULL, TABLE_NAME, COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'PRIMARY'
+        """;
+
+    protected override string ForeignKeysSql =>
+        """
+        SELECT CONSTRAINT_NAME, NULL, TABLE_NAME, COLUMN_NAME, NULL, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME, ORDINAL_POSITION
+        FROM information_schema.KEY_COLUMN_USAGE
+        WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
+        """;
+
     protected override string ColumnsSql =>
         """
         SELECT NULL, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE = 'YES', ORDINAL_POSITION

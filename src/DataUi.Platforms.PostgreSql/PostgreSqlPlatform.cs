@@ -35,6 +35,31 @@ public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlat
 
     // System schemas (pg_*, information_schema), partitions and extension-owned functions are left
     // out so the explorer shows the user's own objects.
+    protected override string PrimaryKeysSql =>
+        """
+        SELECT n.nspname, c.relname, a.attname
+        FROM pg_catalog.pg_constraint AS k
+        JOIN pg_catalog.pg_class AS c ON c.oid = k.conrelid
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        JOIN LATERAL unnest(k.conkey) AS u(attnum) ON true
+        JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum = u.attnum
+        WHERE k.contype = 'p' AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+        """;
+
+    protected override string ForeignKeysSql =>
+        """
+        SELECT k.conname, n.nspname, c.relname, a.attname, rn.nspname, rc.relname, ra.attname, u.position
+        FROM pg_catalog.pg_constraint AS k
+        JOIN pg_catalog.pg_class AS c ON c.oid = k.conrelid
+        JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_class AS rc ON rc.oid = k.confrelid
+        JOIN pg_catalog.pg_namespace AS rn ON rn.oid = rc.relnamespace
+        JOIN LATERAL unnest(k.conkey, k.confkey) WITH ORDINALITY AS u(attnum, refnum, position) ON true
+        JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attnum = u.attnum
+        JOIN pg_catalog.pg_attribute AS ra ON ra.attrelid = rc.oid AND ra.attnum = u.refnum
+        WHERE k.contype = 'f' AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+        """;
+
     protected override string ObjectsSql =>
         """
         SELECT n.nspname, c.relname, CASE WHEN c.relkind IN ('v', 'm') THEN 'V' ELSE 'T' END

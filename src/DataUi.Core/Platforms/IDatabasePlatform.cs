@@ -40,6 +40,9 @@ public interface IDatabasePlatform
     /// <summary>Tables, views and routines (with columns) of the connection's current database.</summary>
     Task<IReadOnlyList<SchemaObject>> GetSchemaObjectsAsync(DbConnection connection, CancellationToken cancellationToken);
 
+    /// <summary>The current database's declared foreign keys.</summary>
+    Task<IReadOnlyList<SchemaRelationship>> GetRelationshipsAsync(DbConnection connection, CancellationToken cancellationToken);
+
     /// <summary>
     /// The source of a view or routine in the connection's current database, as a script that
     /// recreates it; null when the server will not show it (encrypted, or no permission). Overloaded

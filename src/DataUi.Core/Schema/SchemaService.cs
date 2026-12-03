@@ -85,7 +85,8 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         var platform = connections.Platforms.Get(profile.Platform);
         await using var connection = await connections.OpenAsync(profile, database, cancellationToken).ConfigureAwait(false);
         var objects = await platform.GetSchemaObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
-        var schema = new DatabaseSchema(database, objects, timeProvider.GetLocalNow());
+        var relationships = await platform.GetRelationshipsAsync(connection, cancellationToken).ConfigureAwait(false);
+        var schema = new DatabaseSchema(database, objects, timeProvider.GetLocalNow()) { Relationships = relationships };
         await cache.SaveSchemaAsync(profile.Id, schema, cancellationToken).ConfigureAwait(false);
         return loaded[key] = schema;
     }

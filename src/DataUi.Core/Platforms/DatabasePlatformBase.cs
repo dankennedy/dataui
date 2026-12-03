@@ -58,6 +58,15 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     protected abstract string DatabasesSql { get; }
 
+    /// <summary>Lists primary key columns in the current database: schema (nullable), table, column.</summary>
+    protected abstract string PrimaryKeysSql { get; }
+
+    /// <summary>
+    /// Lists foreign key columns in the current database: constraint name, schema (nullable), table,
+    /// column, referenced schema (nullable), referenced table, referenced column, position in the key.
+    /// </summary>
+    protected abstract string ForeignKeysSql { get; }
+
     public abstract Task<DbConnection> OpenAsync(
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken);
 
@@ -99,6 +108,16 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
             }
         }
 
+        var primaryKeys = new HashSet<(string? Schema, string Table, string Column)>();
+        await using (var command = CreateCommand(connection, PrimaryKeysSql))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                primaryKeys.Add((NullableString(reader, 0), reader.GetString(1), reader.GetString(2)));
+            }
+        }
+
         var objects = new List<SchemaObject>();
         await using (var command = CreateCommand(connection, ObjectsSql))
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
@@ -116,13 +135,41 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
                     _ => SchemaObjectKind.Function,
                 };
                 IReadOnlyList<SchemaColumn> columns = columnsByObject.TryGetValue((schema, name), out var found)
-                    ? found.OrderBy(column => column.Ordinal).ToArray()
+                    ? [.. found.OrderBy(column => column.Ordinal)
+                        .Select(column => primaryKeys.Contains((schema, name, column.Name)) ? column with { IsPrimaryKey = true } : column)]
                     : [];
                 objects.Add(new SchemaObject(schema, name, kind, columns));
             }
         }
 
         return objects;
+    }
+
+    public virtual async Task<IReadOnlyList<SchemaRelationship>> GetRelationshipsAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        var rows = new List<(string Name, string? Schema, string Table, string Column, string? ToSchema, string ToTable, string ToColumn, long Position)>();
+        await using (var command = CreateCommand(connection, ForeignKeysSql))
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false))
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add((
+                    reader.GetString(0), NullableString(reader, 1), reader.GetString(2), reader.GetString(3),
+                    NullableString(reader, 4), reader.GetString(5), reader.GetString(6),
+                    Convert.ToInt64(reader.GetValue(7), System.Globalization.CultureInfo.InvariantCulture)));
+            }
+        }
+
+        return [.. rows
+            .GroupBy(row => (row.Name, row.Schema, row.Table))
+            .Select(key =>
+            {
+                var ordered = key.OrderBy(row => row.Position).ToList();
+                return new SchemaRelationship(
+                    key.Key.Name, key.Key.Schema, key.Key.Table, [.. ordered.Select(row => row.Column)],
+                    ordered[0].ToSchema, ordered[0].ToTable, [.. ordered.Select(row => row.ToColumn)]);
+            })];
     }
 
     public virtual IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage) =>

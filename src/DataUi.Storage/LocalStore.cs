@@ -153,7 +153,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await using (var command = Command(
             connection,
             """
-            SELECT schema_name, object_name, name, data_type, is_nullable, ordinal FROM cached_column
+            SELECT schema_name, object_name, name, data_type, is_nullable, ordinal, is_primary_key FROM cached_column
             WHERE connection_id = $id AND database = $db ORDER BY schema_name, object_name, ordinal
             """))
         {
@@ -169,7 +169,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
                     columns.Add(key, list);
                 }
 
-                list.Add(new SchemaColumn(reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetInt32(5)));
+                list.Add(new SchemaColumn(reader.GetString(2), reader.GetString(3), reader.GetBoolean(4), reader.GetInt32(5)) { IsPrimaryKey = reader.GetBoolean(6) });
             }
         }
 
@@ -193,8 +193,34 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
             }
         }
 
-        return new DatabaseSchema(database, objects, loadedAt);
+        var relationships = new List<SchemaRelationship>();
+        await using (var command = Command(
+            connection,
+            """
+            SELECT name, from_schema, from_table, from_columns_json, to_schema, to_table, to_columns_json
+            FROM cached_relationship WHERE connection_id = $id AND database = $db
+            """))
+        {
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            command.Parameters.AddWithValue("$db", database);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                relationships.Add(new SchemaRelationship(
+                    reader.GetString(0),
+                    NullIfNoSchema(reader.GetString(1)),
+                    reader.GetString(2),
+                    JsonSerializer.Deserialize(reader.GetString(3), StoreJsonContext.Default.StringArray) ?? [],
+                    NullIfNoSchema(reader.GetString(4)),
+                    reader.GetString(5),
+                    JsonSerializer.Deserialize(reader.GetString(6), StoreJsonContext.Default.StringArray) ?? []));
+            }
+        }
+
+        return new DatabaseSchema(database, objects, loadedAt) { Relationships = relationships };
     }
+
+    private static string? NullIfNoSchema(string schema) => schema == NoSchema ? null : schema;
 
     public async Task SaveSchemaAsync(Guid connectionId, DatabaseSchema schema, CancellationToken cancellationToken = default)
     {
@@ -203,7 +229,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var table in new[] { "cached_column", "cached_object", "cached_schema" })
+        foreach (var table in new[] { "cached_relationship", "cached_column", "cached_object", "cached_schema" })
         {
             await using var delete = Command(connection, $"DELETE FROM {table} WHERE connection_id = $id AND database = $db", transaction);
             delete.Parameters.AddWithValue("$id", id);
@@ -233,8 +259,8 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await using var insertColumn = Command(
             connection,
             """
-            INSERT OR REPLACE INTO cached_column (connection_id, database, schema_name, object_name, name, data_type, is_nullable, ordinal)
-            VALUES ($id, $db, $schema, $object, $name, $type, $nullable, $ordinal)
+            INSERT OR REPLACE INTO cached_column (connection_id, database, schema_name, object_name, name, data_type, is_nullable, ordinal, is_primary_key)
+            VALUES ($id, $db, $schema, $object, $name, $type, $nullable, $ordinal, $primary)
             """,
             transaction);
         var columnSchema = insertColumn.Parameters.Add("$schema", SqliteType.Text);
@@ -243,6 +269,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         var columnType = insertColumn.Parameters.Add("$type", SqliteType.Text);
         var columnNullable = insertColumn.Parameters.Add("$nullable", SqliteType.Integer);
         var columnOrdinal = insertColumn.Parameters.Add("$ordinal", SqliteType.Integer);
+        var columnPrimary = insertColumn.Parameters.Add("$primary", SqliteType.Integer);
         insertColumn.Parameters.AddWithValue("$id", id);
         insertColumn.Parameters.AddWithValue("$db", schema.Database);
 
@@ -261,8 +288,38 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
                 columnType.Value = column.DataType;
                 columnNullable.Value = column.IsNullable ? 1 : 0;
                 columnOrdinal.Value = column.Ordinal;
+                columnPrimary.Value = column.IsPrimaryKey ? 1 : 0;
                 await insertColumn.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        await using var insertRelationship = Command(
+            connection,
+            """
+            INSERT OR REPLACE INTO cached_relationship
+                (connection_id, database, name, from_schema, from_table, from_columns_json, to_schema, to_table, to_columns_json)
+            VALUES ($id, $db, $name, $fromSchema, $fromTable, $fromColumns, $toSchema, $toTable, $toColumns)
+            """,
+            transaction);
+        insertRelationship.Parameters.AddWithValue("$id", id);
+        insertRelationship.Parameters.AddWithValue("$db", schema.Database);
+        var relationshipName = insertRelationship.Parameters.Add("$name", SqliteType.Text);
+        var fromSchema = insertRelationship.Parameters.Add("$fromSchema", SqliteType.Text);
+        var fromTable = insertRelationship.Parameters.Add("$fromTable", SqliteType.Text);
+        var fromColumns = insertRelationship.Parameters.Add("$fromColumns", SqliteType.Text);
+        var toSchema = insertRelationship.Parameters.Add("$toSchema", SqliteType.Text);
+        var toTable = insertRelationship.Parameters.Add("$toTable", SqliteType.Text);
+        var toColumns = insertRelationship.Parameters.Add("$toColumns", SqliteType.Text);
+        foreach (var relationship in schema.Relationships.Where(relationship => !relationship.IsInferred))
+        {
+            relationshipName.Value = relationship.Name;
+            fromSchema.Value = relationship.FromSchema ?? NoSchema;
+            fromTable.Value = relationship.FromTable;
+            fromColumns.Value = JsonSerializer.Serialize([.. relationship.FromColumns], StoreJsonContext.Default.StringArray);
+            toSchema.Value = relationship.ToSchema ?? NoSchema;
+            toTable.Value = relationship.ToTable;
+            toColumns.Value = JsonSerializer.Serialize([.. relationship.ToColumns], StoreJsonContext.Default.StringArray);
+            await insertRelationship.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);

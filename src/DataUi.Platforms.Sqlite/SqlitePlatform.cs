@@ -36,6 +36,24 @@ public sealed class SqlitePlatform : DatabasePlatformBase
         WHERE m.type IN ('table', 'view') AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
         """;
 
+    protected override string PrimaryKeysSql =>
+        """
+        SELECT NULL, m.name, p.name
+        FROM sqlite_schema AS m
+        JOIN pragma_table_info(m.name) AS p
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND p.pk > 0
+        """;
+
+    // A foreign key that names no columns references the target's primary key, in key order.
+    protected override string ForeignKeysSql =>
+        """
+        SELECT m.name || '#' || f.id, NULL, m.name, f."from", NULL, f."table",
+               coalesce(f."to", (SELECT t.name FROM pragma_table_info(f."table") AS t WHERE t.pk = f.seq + 1)), f.seq
+        FROM sqlite_schema AS m
+        JOIN pragma_foreign_key_list(m.name) AS f
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
+        """;
+
     public override async Task<DbConnection> OpenAsync(
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
     {
