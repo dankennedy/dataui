@@ -184,6 +184,7 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
         var (keyword, ordinal) = schemaObject.Kind switch
         {
             SchemaObjectKind.View => ("VIEW", 1),
+            SchemaObjectKind.Table => ("TABLE", 1),
             SchemaObjectKind.Procedure => ("PROCEDURE", 2),
             _ => ("FUNCTION", 2),
         };

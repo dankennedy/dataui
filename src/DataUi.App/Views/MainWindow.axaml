@@ -42,6 +42,7 @@
             <ContextMenu>
               <MenuItem Header="Open console" Command="{Binding OpenConsoleCommand}" />
               <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" />
+              <MenuItem Header="Generate DDL" Command="{Binding GenerateDdlCommand}" />
               <MenuItem Header="Show relationships" Command="{Binding OpenRelationshipsCommand}" />
               <MenuItem Header="Restore database…" Command="{Binding RestoreDatabaseCommand}" />
               <Separator />

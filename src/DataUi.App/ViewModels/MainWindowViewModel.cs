@@ -77,7 +77,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task OpenDefinitionAsync()
     {
-        if (Explorer.SelectedNode is not ObjectNodeViewModel { HasDefinition: true, Profile: { } profile, Database: { } database } node)
+        if (Explorer.SelectedNode is ObjectNodeViewModel { HasDefinition: true } node)
+        {
+            await OpenScriptAsync(node);
+        }
+    }
+
+    /// <summary>Opens the SQL that creates the selected object (a table with its constraints and indexes) in a new console.</summary>
+    [RelayCommand(CanExecute = nameof(IsObjectSelected))]
+    private Task GenerateDdlAsync() =>
+        Explorer.SelectedNode is ObjectNodeViewModel node ? OpenScriptAsync(node) : Task.CompletedTask;
+
+    private bool IsObjectSelected() => Explorer.SelectedNode is ObjectNodeViewModel;
+
+    private async Task OpenScriptAsync(ObjectNodeViewModel node)
+    {
+        if (node is not { Profile: { } profile, Database: { } database })
         {
             return;
         }
@@ -326,6 +341,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         DeleteConnectionCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
         OpenRelationshipsCommand.NotifyCanExecuteChanged();
+        GenerateDdlCommand.NotifyCanExecuteChanged();
         RestoreDatabaseCommand.NotifyCanExecuteChanged();
     }
 }

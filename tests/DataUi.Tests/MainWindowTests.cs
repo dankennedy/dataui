@@ -641,6 +641,34 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Generate_DDL_opens_the_table_and_its_indexes_in_a_new_console()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        await using (var connection = await environment.Connections.OpenAsync(environment.SampleProfile, "main", CancellationToken.None))
+        await using (var create = connection.CreateCommand())
+        {
+            create.CommandText = "CREATE INDEX ix_orders_customer ON orders (customer_id)";
+            await create.ExecuteNonQueryAsync();
+        }
+
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 3);
+        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "orders");
+
+        viewModel.GenerateDdlCommand.CanExecute(null).Should().BeTrue();
+        await viewModel.GenerateDdlCommand.ExecuteAsync(null);
+
+        var console = viewModel.SelectedConsole!;
+        console.Header.Should().Be("orders [Sample]");
+        console.Document.Text.ReplaceLineEndings("\n").Should().Be(
+            "CREATE TABLE orders (order_id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, total REAL NOT NULL, note TEXT NULL);\n\n" +
+            "CREATE INDEX ix_orders_customer ON orders (customer_id);");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Restore_is_offered_on_server_connections_but_not_SQLite()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);

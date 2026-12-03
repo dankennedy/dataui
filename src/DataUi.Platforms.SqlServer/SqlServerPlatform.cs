@@ -173,6 +173,15 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schemaObject);
+        if (schemaObject.Kind == SchemaObjectKind.Table)
+        {
+            await using var script = CreateCommand(connection, SqlServerTableScript.Sql);
+            AddParameter(script, "@schema", schemaObject.Schema ?? "dbo");
+            AddParameter(script, "@name", schemaObject.Name);
+            await using var reader = await script.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            return await SqlServerTableScript.ReadAsync(reader, schemaObject.Schema ?? "dbo", schemaObject.Name, cancellationToken).ConfigureAwait(false);
+        }
+
         await using var command = CreateCommand(connection, "SELECT OBJECT_DEFINITION(OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name)))");
         AddParameter(command, "@schema", schemaObject.Schema ?? "dbo");
         AddParameter(command, "@name", schemaObject.Name);
