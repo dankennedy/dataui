@@ -112,6 +112,29 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task DDL_in_a_console_refreshes_the_explorer_and_keeps_expanded_nodes_open()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 3);
+        database.Children.Single(node => node.Name == "customer").IsExpanded = true;
+
+        viewModel.Explorer.SelectedNode = database;
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        document.ExecuteCommand.Execute("CREATE TABLE widget (widget_id INTEGER PRIMARY KEY)");
+
+        await WaitUntil(() => database.Children.Any(node => node.Name == "widget"));
+        database.Children.Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
+        (await environment.Store.GetSchemaAsync(environment.SampleProfile.Id, "main"))!.Objects.Should().Contain(item => item.Name == "widget");
+        await WaitUntil(() => viewModel.StatusText == "Refreshed Sample after a schema change.");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);

@@ -9,6 +9,16 @@ using DataUi.Core.Results;
 
 namespace DataUi.App.ViewModels;
 
+/// <summary>A console ran DDL; the explorer and cache for these databases may be stale.</summary>
+public sealed class SchemaChangedEventArgs(ConnectionProfile connection, IReadOnlyList<string> databases, bool databaseListChanged) : EventArgs
+{
+    public ConnectionProfile Connection { get; } = connection;
+
+    public IReadOnlyList<string> Databases { get; } = databases;
+
+    public bool DatabaseListChanged { get; } = databaseListChanged;
+}
+
 public sealed record RowLimitOption(string Label, int? Limit)
 {
     public static IReadOnlyList<RowLimitOption> All { get; } =
@@ -83,6 +93,9 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }
 
+    /// <summary>Raised after a run whose SQL contains DDL, whether or not every statement succeeded.</summary>
+    public event EventHandler<SchemaChangedEventArgs>? SchemaChanged;
+
     [RelayCommand(CanExecute = nameof(CanExecute))]
     private async Task ExecuteAsync(string? sql)
     {
@@ -106,6 +119,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             Messages.Add(ExecutionMessage.Info($"{Connection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {Summarise(sql)}"));
 
             var currentSession = session;
+            var databaseBefore = session.Database;
             var options = new ExecutionOptions(SelectedRowLimit.Limit);
             var result = await Task.Run(
                 () => currentSession.ExecuteAsync(
@@ -127,6 +141,11 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             }
 
             SyncDatabase(result.DatabaseAfter);
+            if (SchemaChanges.Detect(sql) is { } change)
+            {
+                string[] databases = [.. new[] { databaseBefore, result.DatabaseAfter }.OfType<string>().Distinct(StringComparer.Ordinal)];
+                SchemaChanged?.Invoke(this, new SchemaChangedEventArgs(Connection, databases, change.DatabaseListChanged));
+            }
         }
         finally
         {
@@ -162,12 +181,16 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         _ = Task.Run(() => current.ChangeDatabaseAsync(value, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), CancellationToken.None));
     }
 
+    /// <summary>Re-reads the database list from the cache, keeping the selected database.</summary>
+    public Task ReloadDatabasesAsync() => LoadDatabasesAsync(SelectedDatabase);
+
     private async Task LoadDatabasesAsync(string? preferred)
     {
         suppressDatabaseChange = true;
         try
         {
             var list = await Task.Run(() => services.Schema.GetDatabasesAsync(Connection, refresh: false, CancellationToken.None));
+            Databases.Clear();
             foreach (var name in list.Databases)
             {
                 Databases.Add(name);

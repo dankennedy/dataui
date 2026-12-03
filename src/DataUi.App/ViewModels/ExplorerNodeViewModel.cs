@@ -28,6 +28,9 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
 {
     private bool childrenLoaded;
 
+    // Expanded descendants to re-open once this node's children load again after a refresh.
+    private IReadOnlyDictionary<string, ExpandedNodes>? pendingExpansion;
+
     protected ExplorerNodeViewModel(ExplorerNodeKind kind, string name, ExplorerNodeViewModel? parent, bool hasLazyChildren = false)
     {
         Kind = kind;
@@ -84,6 +87,9 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
 
     protected bool HasLazyChildren { get; }
 
+    /// <summary>True once this node's children have loaded (from the server or the cache).</summary>
+    public bool ChildrenLoaded => childrenLoaded;
+
     /// <summary>Reloads this node's children, bypassing the local cache.</summary>
     public virtual Task RefreshAsync() => HasLazyChildren ? LoadChildrenAsync(refresh: true) : Task.CompletedTask;
 
@@ -104,6 +110,8 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
     private async Task LoadChildrenAsync(bool refresh)
     {
         IsLoading = true;
+        var expanded = refresh && childrenLoaded ? CaptureExpanded(Children) : pendingExpansion;
+        pendingExpansion = null;
         try
         {
             var children = await CreateChildrenAsync(refresh, CancellationToken.None);
@@ -114,6 +122,7 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
             }
 
             childrenLoaded = true;
+            RestoreExpanded(expanded);
         }
         catch (OperationCanceledException)
         {
@@ -128,6 +137,40 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
         finally
         {
             IsLoading = false;
+        }
+    }
+
+    private sealed record ExpandedNodes(IReadOnlyDictionary<string, ExpandedNodes> Children);
+
+    private static string ExpansionKey(ExplorerNodeViewModel node) => $"{node.Kind}:{node.Name}";
+
+    private static Dictionary<string, ExpandedNodes> CaptureExpanded(IEnumerable<ExplorerNodeViewModel> nodes)
+    {
+        var expanded = new Dictionary<string, ExpandedNodes>(StringComparer.OrdinalIgnoreCase);
+        foreach (var node in nodes.Where(node => node.IsExpanded && node.Kind != ExplorerNodeKind.Message))
+        {
+            expanded.TryAdd(ExpansionKey(node), new ExpandedNodes(CaptureExpanded(node.Children)));
+        }
+
+        return expanded;
+    }
+
+    // Children of a re-expanded node may load later (from the cache), so each carries its own
+    // pending set and restores it when its load completes.
+    private void RestoreExpanded(IReadOnlyDictionary<string, ExpandedNodes>? expanded)
+    {
+        if (expanded is null or { Count: 0 })
+        {
+            return;
+        }
+
+        foreach (var child in Children)
+        {
+            if (expanded.TryGetValue(ExpansionKey(child), out var state))
+            {
+                child.pendingExpansion = state.Children;
+                child.IsExpanded = true;
+            }
         }
     }
 
