@@ -48,13 +48,14 @@ dates.
 
 ## Branches
 
-- `main`: everything through the custom results grid and the Azure SQL database-list fix (merged
-  2026-12-03). After the merge, **Refresh** an Azure SQL connection in the explorer once, because
-  the old database list is cached.
+- `main`: everything through the custom results grid, consoles fixed to one connection, and SQL
+  Server database lists read from `master` (merged 2026-12-03).
 
 ## Next
 
-1. Owner: try the grid in the real window and refresh the Azure SQL connection.
+1. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
+   explorer now shows a warning node if opening `master` fails. If it does, find how DataGrip lists
+   databases with the same account.
 2. Phase 2: statement splitter, run statement under caret, one command per statement.
 
 ## Environment notes
