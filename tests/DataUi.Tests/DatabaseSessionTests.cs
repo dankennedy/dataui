@@ -103,6 +103,32 @@ public sealed class DatabaseSessionTests
         history.Should().OnlyContain(entry => entry.ConnectionId == session.Profile.Id);
     }
 
+    [Fact]
+    public async Task A_run_is_in_history_while_it_runs_and_updated_when_it_ends()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        await using var session = NewSession(environment);
+        using var cancellation = new CancellationTokenSource();
+        const string endless = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n";
+
+        var run = Task.Run(() => session.ExecuteAsync(endless, ExecutionOptions.Default, _ => { }, cancellation.Token));
+        QueryHistoryEntry? running = null;
+        for (var attempt = 0; attempt < 200 && running is null; attempt++)
+        {
+            await Task.Delay(25);
+            running = (await environment.Store.GetRecentAsync(1)).SingleOrDefault();
+        }
+
+        running.Should().NotBeNull().And.Match<QueryHistoryEntry>(entry => entry.Sql == endless && entry.Status == ExecutionStatus.Running);
+        await cancellation.CancelAsync();
+        var result = await run;
+
+        var finished = (await environment.Store.GetRecentAsync(10)).Should().ContainSingle().Subject;
+        finished.Id.Should().Be(running!.Id);
+        finished.Status.Should().Be(ExecutionStatus.Cancelled);
+        finished.Duration.Should().Be(TimeSpan.FromMilliseconds((long)result.Duration.TotalMilliseconds));
+    }
+
     private static DatabaseSession NewSession(TestEnvironment environment) =>
         new(environment.SampleProfile, database: null, environment.Connections, environment.Store);
 }

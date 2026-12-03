@@ -15,6 +15,9 @@ public sealed class WindowDialogService(Func<Window?> owner) : IDialogService
     public Task<bool> ConfirmAsync(string title, string message, string confirmText) =>
         OnUiThread(async window => await PromptWindow.Confirmation(title, message, confirmText).ShowDialog<string?>(window) is not null);
 
+    public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) =>
+        OnUiThread(window => new HistoryWindow { DataContext = search }.ShowDialog<string?>(window));
+
     public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);

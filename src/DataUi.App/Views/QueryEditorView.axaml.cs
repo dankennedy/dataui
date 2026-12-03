@@ -16,6 +16,11 @@ public sealed partial class QueryEditorView : UserControl
     private SqlRegistryOptions? registryOptions;
     private string? grammarScope;
     private bool swallowNextTextInput;
+    private QueryDocumentViewModel? insertSource;
+    private double helpWidth = 460;
+
+    // Help follows the caret once it settles, so typing does not navigate on every key.
+    private readonly Avalonia.Threading.DispatcherTimer helpTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     public QueryEditorView()
     {
@@ -24,7 +29,30 @@ public sealed partial class QueryEditorView : UserControl
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
-        DataContextChanged += (_, _) => ApplyGrammar();
+        helpTimer.Tick += (_, _) =>
+        {
+            helpTimer.Stop();
+            UpdateHelp();
+        };
+        Editor.TextArea.Caret.PositionChanged += (_, _) => RestartHelpTimer();
+        DataContextChanged += (_, _) =>
+        {
+            ApplyGrammar();
+            if (insertSource is not null)
+            {
+                insertSource.InsertRequested -= OnInsertRequested;
+                insertSource.PropertyChanged -= OnDocumentPropertyChanged;
+            }
+
+            insertSource = DataContext as QueryDocumentViewModel;
+            if (insertSource is not null)
+            {
+                insertSource.InsertRequested += OnInsertRequested;
+                insertSource.PropertyChanged += OnDocumentPropertyChanged;
+            }
+
+            SizeHelpColumn();
+        };
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -62,6 +90,65 @@ public sealed partial class QueryEditorView : UserControl
     }
 
     // Each console highlights the dialect of its connection.
+    private void OnDocumentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(QueryDocumentViewModel.IsHelpOpen))
+        {
+            SizeHelpColumn();
+        }
+    }
+
+    // The splitter resizes the column, so the panel's width lives there; it is kept while closed.
+    private void SizeHelpColumn()
+    {
+        var column = EditorArea.ColumnDefinitions[2];
+        if (DataContext is QueryDocumentViewModel { IsHelpOpen: true })
+        {
+            column.Width = new GridLength(helpWidth);
+        }
+        else
+        {
+            if (column.Width.IsAbsolute)
+            {
+                helpWidth = column.ActualWidth > 0 ? column.ActualWidth : helpWidth;
+            }
+
+            column.Width = GridLength.Auto;
+        }
+    }
+
+    private void RestartHelpTimer()
+    {
+        if (DataContext is QueryDocumentViewModel { IsHelpOpen: true })
+        {
+            helpTimer.Stop();
+            helpTimer.Start();
+        }
+    }
+
+    // Only the text near the caret is needed to find the keyword there.
+    private void UpdateHelp()
+    {
+        if (DataContext is not QueryDocumentViewModel { IsHelpOpen: true } document)
+        {
+            return;
+        }
+
+        const int window = 300;
+        var caret = Editor.CaretOffset;
+        var start = Math.Max(0, caret - window);
+        var length = Math.Min(Editor.Document.TextLength, caret + window) - start;
+        document.ShowHelpAt(Editor.Document.GetText(start, length), caret - start);
+    }
+
+    // Document.Replace keeps the text as given; pasting through the text area would normalise line endings.
+    private void OnInsertRequested(object? sender, string text)
+    {
+        Editor.Document.Replace(Editor.SelectionStart, Editor.SelectionLength, text);
+        Editor.SelectionLength = 0;
+        Editor.TextArea.Focus();
+    }
+
     private void ApplyGrammar()
     {
         if (textMate is null || DataContext is not QueryDocumentViewModel document)
@@ -84,6 +171,21 @@ public sealed partial class QueryEditorView : UserControl
         {
             ExecuteCurrent();
             swallowNextTextInput = true;
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.None && DataContext is QueryDocumentViewModel helpDocument)
+        {
+            swallowNextTextInput = false;
+            helpDocument.IsHelpOpen = !helpDocument.IsHelpOpen;
+            UpdateHelp();
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.C || e.Key == Key.C)
+            && DataContext is QueryDocumentViewModel { IsExecuting: true } document)
+        {
+            // While a query runs Ctrl+C stops it, as in a terminal, even with the run's SQL still selected.
+            swallowNextTextInput = false;
+            document.CancelCommand.Execute(null);
             e.Handled = true;
         }
         else

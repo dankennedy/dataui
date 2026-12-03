@@ -10,4 +10,7 @@ public interface IDialogService : IPasswordPrompt
     Task<bool> EditConnectionAsync(ConnectionEditorViewModel editor);
 
     Task<bool> ConfirmAsync(string title, string message, string confirmText);
+
+    /// <summary>Shows the query history search; the chosen SQL, or null if cancelled.</summary>
+    Task<string?> PickFromHistoryAsync(HistorySearchViewModel search);
 }

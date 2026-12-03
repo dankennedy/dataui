@@ -34,6 +34,9 @@ public enum ExecutionStatus
     Succeeded = 1,
     Failed = 2,
     Cancelled = 3,
+
+    /// <summary>Recorded in history when the run starts; still running, or the app stopped first.</summary>
+    Running = 4,
 }
 
 public sealed record ExecutionResult(

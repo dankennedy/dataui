@@ -3,11 +3,23 @@ using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DataUi.App.Views.Highlighting;
 using DataUi.Core.Connections;
+using DataUi.Core.Help;
 using DataUi.Core.Execution;
 using DataUi.Core.Results;
 
 namespace DataUi.App.ViewModels;
+
+/// <summary>A console ran DDL; the explorer and cache for these databases may be stale.</summary>
+public sealed class SchemaChangedEventArgs(ConnectionProfile connection, IReadOnlyList<string> databases, bool databaseListChanged) : EventArgs
+{
+    public ConnectionProfile Connection { get; } = connection;
+
+    public IReadOnlyList<string> Databases { get; } = databases;
+
+    public bool DatabaseListChanged { get; } = databaseListChanged;
+}
 
 public sealed record RowLimitOption(string Label, int? Limit)
 {
@@ -80,8 +92,54 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand))]
     public partial bool IsExecuting { get; private set; }
 
+    /// <summary>Whether the syntax help panel is open beside the editor (F1).</summary>
+    [ObservableProperty]
+    public partial bool IsHelpOpen { get; set; }
+
+    /// <summary>The documentation page the help panel shows.</summary>
+    [ObservableProperty]
+    public partial HelpTopic? HelpTopic { get; private set; }
+
+    [RelayCommand]
+    private void CloseHelp() => IsHelpOpen = false;
+
+    /// <summary>
+    /// Points the help at the keyword around <paramref name="caret"/> in <paramref name="text"/>; leaves
+    /// the current page when nothing there is documented.
+    /// </summary>
+    public void ShowHelpAt(string text, int caret)
+    {
+        var context = new HelpContext(session?.ServerVersion, PlatformIcon.IsAzureSql(Connection.Host));
+        var platform = Connection.Platform;
+        if (SyntaxHelp.For(platform).Find(text, caret, context, word => SqlGrammars.IsKnownWord(platform, word)) is { } topic
+            && topic.Url != HelpTopic?.Url)
+        {
+            HelpTopic = topic;
+        }
+    }
+
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }
+
+    /// <summary>Raised to put text at the editor's caret; the view handles it, as only it knows the caret.</summary>
+    public event EventHandler<string>? InsertRequested;
+
+    /// <summary>Inserts <paramref name="text"/> unchanged (line endings included) at the caret, or at the end with no editor.</summary>
+    public void InsertText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (InsertRequested is { } handler)
+        {
+            handler(this, text);
+        }
+        else
+        {
+            Document.Insert(Document.TextLength, text);
+        }
+    }
+
+    /// <summary>Raised after a run whose SQL contains DDL, whether or not every statement succeeded.</summary>
+    public event EventHandler<SchemaChangedEventArgs>? SchemaChanged;
 
     [RelayCommand(CanExecute = nameof(CanExecute))]
     private async Task ExecuteAsync(string? sql)
@@ -106,6 +164,7 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             Messages.Add(ExecutionMessage.Info($"{Connection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {Summarise(sql)}"));
 
             var currentSession = session;
+            var databaseBefore = session.Database;
             var options = new ExecutionOptions(SelectedRowLimit.Limit);
             var result = await Task.Run(
                 () => currentSession.ExecuteAsync(
@@ -127,6 +186,11 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
             }
 
             SyncDatabase(result.DatabaseAfter);
+            if (SchemaChanges.Detect(sql) is { } change)
+            {
+                string[] databases = [.. new[] { databaseBefore, result.DatabaseAfter }.OfType<string>().Distinct(StringComparer.Ordinal)];
+                SchemaChanged?.Invoke(this, new SchemaChangedEventArgs(Connection, databases, change.DatabaseListChanged));
+            }
         }
         finally
         {
@@ -139,7 +203,29 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     private bool CanExecute(string? sql) => !IsExecuting;
 
     [RelayCommand(CanExecute = nameof(IsExecuting))]
-    private void Cancel() => executionCancellation?.Cancel();
+    private void Cancel()
+    {
+        if (executionCancellation is not { IsCancellationRequested: false } cancellation)
+        {
+            return;
+        }
+
+        Messages.Add(ExecutionMessage.Warning("Cancelling…"));
+
+        // Drivers cancel from the token's callbacks and may wait on the server to acknowledge
+        // (SqlClient does), which would freeze the window if run on the UI thread.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The run finished while the request was on its way.
+            }
+        });
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -162,12 +248,16 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
         _ = Task.Run(() => current.ChangeDatabaseAsync(value, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), CancellationToken.None));
     }
 
+    /// <summary>Re-reads the database list from the cache, keeping the selected database.</summary>
+    public Task ReloadDatabasesAsync() => LoadDatabasesAsync(SelectedDatabase);
+
     private async Task LoadDatabasesAsync(string? preferred)
     {
         suppressDatabaseChange = true;
         try
         {
             var list = await Task.Run(() => services.Schema.GetDatabasesAsync(Connection, refresh: false, CancellationToken.None));
+            Databases.Clear();
             foreach (var name in list.Databases)
             {
                 Databases.Add(name);

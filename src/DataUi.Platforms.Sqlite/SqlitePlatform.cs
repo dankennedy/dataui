@@ -71,6 +71,16 @@ public sealed class SqlitePlatform : DatabasePlatformBase
         }
     }
 
+    // Microsoft.Data.Sqlite checks its token only between steps, so one long step (a large
+    // aggregate) would run to the end; sqlite3_interrupt is safe to call from another thread.
+    public override void Interrupt(DbConnection connection)
+    {
+        if (connection is SqliteConnection { Handle: { } handle })
+        {
+            SQLitePCL.raw.sqlite3_interrupt(handle);
+        }
+    }
+
     public override async Task<string?> GetDefinitionAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(schemaObject);

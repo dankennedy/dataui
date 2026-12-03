@@ -11,6 +11,19 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ExplorerTree.DoubleTapped += OnExplorerDoubleTapped;
+
+        // Tunnelling, so the shortcut works wherever focus is, including in the editor.
+        AddHandler(KeyDownEvent, OnWindowKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.H || e.Key == Key.H)
+            && DataContext is MainWindowViewModel viewModel)
+        {
+            viewModel.ShowHistoryCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     // Double-clicking a node below a connection opens a console on it, as in DataGrip: a view or

@@ -43,6 +43,9 @@ public sealed class DatabaseSession : IAsyncDisposable
     /// <summary>The database runs target; follows <c>USE</c> statements after each run.</summary>
     public string? Database { get; private set; }
 
+    /// <summary>The server's version as the driver reports it, once connected.</summary>
+    public string? ServerVersion { get; private set; }
+
     public bool IsOpen => connection?.State == ConnectionState.Open;
 
     /// <param name="onResultSet">
@@ -62,17 +65,36 @@ public sealed class DatabaseSession : IAsyncDisposable
 
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         var startedAt = DateTimeOffset.Now;
+
+        // Recorded before it runs, so a query that hangs or is killed is still in history.
+        var historyId = await RecordStartAsync(sql, startedAt).ConfigureAwait(false);
         var stopwatch = Stopwatch.StartNew();
         var resultSets = new List<ResultSet>();
         long rowsFetched = 0;
         ExecutionResult result;
+
+        // Platforms may report errors as messages while the batch runs (SQL Server does, so they
+        // show as they happen); any such error fails the run.
+        string? firstError = null;
+        void Report(ExecutionMessage message)
+        {
+            if (message.Severity == MessageSeverity.Error)
+            {
+                Interlocked.CompareExchange(ref firstError, message.Text, null);
+            }
+
+            onMessage(message);
+        }
+
         try
         {
             var open = await EnsureOpenAsync(onMessage, cancellationToken).ConfigureAwait(false);
-            using var messages = platform.SubscribeToMessages(open, onMessage);
-            rowsFetched = await RunAsync(open, sql, options, resultSets, onMessage, onResultSet, cancellationToken).ConfigureAwait(false);
+            using var messages = platform.SubscribeToMessages(open, Report);
+            rowsFetched = await RunAsync(open, sql, options, resultSets, Report, onResultSet, cancellationToken).ConfigureAwait(false);
             Database = NullIfEmpty(open.Database) ?? Database;
-            result = new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database);
+            result = firstError is null
+                ? new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database)
+                : new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rowsFetched, firstError, Database);
         }
         catch (Exception exception) when (IsCancellation(exception, cancellationToken))
         {
@@ -101,7 +123,7 @@ public sealed class DatabaseSession : IAsyncDisposable
             gate.Release();
         }
 
-        await RecordHistoryAsync(sql, startedAt, result).ConfigureAwait(false);
+        await RecordCompletionAsync(historyId, result).ConfigureAwait(false);
         return result;
     }
 
@@ -163,6 +185,7 @@ public sealed class DatabaseSession : IAsyncDisposable
 
         connection = await connections.OpenAsync(Profile, Database, cancellationToken).ConfigureAwait(false);
         Database = NullIfEmpty(connection.Database) ?? Database;
+        ServerVersion = connection.ServerVersion;
         onMessage(ExecutionMessage.Info(hasConnectedBefore
             ? $"The session to {Profile.Name} was lost; reconnected. Session state was reset."
             : $"Connected to {Profile.Name}{(Database is null ? string.Empty : $" ({Database})")}, server {connection.ServerVersion}."));
@@ -183,6 +206,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         command.CommandText = sql;
         command.CommandTimeout = 0; // Runs until finished or cancelled by the user.
         using var commandHooks = platform.PrepareCommand(command, onMessage);
+        using var interrupt = cancellationToken.Register(() => platform.Interrupt(open));
 
         long rowsFetched = 0;
         int recordsAffected;
@@ -261,17 +285,35 @@ public sealed class DatabaseSession : IAsyncDisposable
         }
     }
 
-    private async Task RecordHistoryAsync(string sql, DateTimeOffset startedAt, ExecutionResult result)
+    private async Task<long?> RecordStartAsync(string sql, DateTimeOffset startedAt)
     {
         try
         {
-            await history.AddAsync(new QueryHistoryEntry(
-                Profile.Id, result.DatabaseAfter, sql, startedAt, result.Duration, result.RowsFetched, result.Status, result.ErrorMessage))
+            return await history.AddAsync(new QueryHistoryEntry(
+                Profile.Id, Database, sql, startedAt, TimeSpan.Zero, 0, ExecutionStatus.Running, null))
                 .ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is DbException or IOException)
         {
-            // History is a convenience; failing to record it must not fail the user's query.
+            Trace.TraceWarning($"Could not record query history: {exception.Message}");
+            return null;
+        }
+    }
+
+    private async Task RecordCompletionAsync(long? historyId, ExecutionResult result)
+    {
+        if (historyId is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            await history.CompleteAsync(id, result.DatabaseAfter, result.Duration, result.RowsFetched, result.Status, result.ErrorMessage)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is DbException or IOException)
+        {
             Trace.TraceWarning($"Could not record query history: {exception.Message}");
         }
     }

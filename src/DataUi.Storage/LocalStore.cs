@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DataUi.Core.Connections;
@@ -14,6 +15,9 @@ namespace DataUi.Storage;
 /// history (decision 0007). Each call opens a pooled connection, so the store is safe to use from
 /// any thread.
 /// </summary>
+/// <summary>A history entry with the name of its connection, or null if the connection was deleted.</summary>
+public sealed record HistorySearchResult(QueryHistoryEntry Entry, string? ConnectionName);
+
 public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistoryStore
 {
     // Stored instead of NULL so (connection, database, schema, name) can be a primary key.
@@ -264,7 +268,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default)
+    public async Task<long> AddAsync(QueryHistoryEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
@@ -273,6 +277,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
             """
             INSERT INTO query_history (connection_id, database, sql, started_at, duration_ms, rows_fetched, status, error)
             VALUES ($connection, $db, $sql, $started, $duration, $rows, $status, $error)
+            RETURNING id
             """);
         command.Parameters.AddWithValue("$connection", Key(entry.ConnectionId));
         command.Parameters.AddWithValue("$db", (object?)entry.Database ?? DBNull.Value);
@@ -282,6 +287,26 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         command.Parameters.AddWithValue("$rows", entry.RowsFetched);
         command.Parameters.AddWithValue("$status", (int)entry.Status);
         command.Parameters.AddWithValue("$error", (object?)entry.ErrorMessage ?? DBNull.Value);
+        return (long)(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+    }
+
+    public async Task CompleteAsync(
+        long id, string? database, TimeSpan duration, long rowsFetched, ExecutionStatus status, string? errorMessage, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            """
+            UPDATE query_history
+            SET database = coalesce($db, database), duration_ms = $duration, rows_fetched = $rows, status = $status, error = $error
+            WHERE id = $id
+            """);
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$db", (object?)database ?? DBNull.Value);
+        command.Parameters.AddWithValue("$duration", (long)duration.TotalMilliseconds);
+        command.Parameters.AddWithValue("$rows", rowsFetched);
+        command.Parameters.AddWithValue("$status", (int)status);
+        command.Parameters.AddWithValue("$error", (object?)errorMessage ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -314,6 +339,66 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// History started in [<paramref name="from"/>, <paramref name="to"/>), newest first, with the
+    /// connection's current name (null once deleted). Every word of <paramref name="text"/> must
+    /// appear in the SQL or the connection name. A query run again on the same connection is listed
+    /// once, at its latest run.
+    /// </summary>
+    public async Task<IReadOnlyList<HistorySearchResult>> SearchHistoryAsync(
+        string? text, DateTimeOffset from, DateTimeOffset to, int limit, CancellationToken cancellationToken = default)
+    {
+        var words = (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var filter = new StringBuilder("julianday(h.started_at) >= julianday($from) AND julianday(h.started_at) < julianday($to)");
+        for (var index = 0; index < words.Length; index++)
+        {
+            filter.Append(CultureInfo.InvariantCulture, $" AND (h.sql LIKE $w{index} ESCAPE '\\' OR c.name LIKE $w{index} ESCAPE '\\')");
+        }
+
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = Command(
+            connection,
+            $"""
+            SELECT h.id, h.connection_id, h.database, h.sql, h.started_at, h.duration_ms, h.rows_fetched, h.status, h.error, c.name
+            FROM query_history h LEFT JOIN connection c ON c.id = h.connection_id
+            WHERE h.id IN (
+                SELECT MAX(h.id) FROM query_history h LEFT JOIN connection c ON c.id = h.connection_id
+                WHERE {filter}
+                GROUP BY h.connection_id, h.sql)
+            ORDER BY h.id DESC
+            LIMIT $limit
+            """);
+        command.Parameters.AddWithValue("$from", Timestamp(from));
+        command.Parameters.AddWithValue("$to", Timestamp(to));
+        command.Parameters.AddWithValue("$limit", limit);
+        for (var index = 0; index < words.Length; index++)
+        {
+            var escaped = words[index].Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal);
+            command.Parameters.AddWithValue($"$w{index}", $"%{escaped}%");
+        }
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var results = new List<HistorySearchResult>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var entry = new QueryHistoryEntry(
+                Guid.ParseExact(reader.GetString(1), "N"),
+                reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.GetString(3),
+                ParseTimestamp(reader.GetString(4)),
+                TimeSpan.FromMilliseconds(reader.GetInt64(5)),
+                reader.GetInt64(6),
+                (ExecutionStatus)reader.GetInt32(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8))
+            {
+                Id = reader.GetInt64(0),
+            };
+            results.Add(new HistorySearchResult(entry, reader.IsDBNull(9) ? null : reader.GetString(9)));
+        }
+
+        return results;
     }
 
     public async Task<int> DeleteHistoryBeforeAsync(DateTimeOffset cutoff, CancellationToken cancellationToken = default)

@@ -23,3 +23,4 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0014 | [Entra for PostgreSQL and MySQL; port shown; 500-row default](./0014-entra-for-postgresql-and-mysql.md) | Accepted |
 | 0015 | [Columnar result storage](./0015-columnar-result-storage.md) | Accepted |
 | 0016 | [Custom drawn results grid](./0016-custom-results-grid.md) | Accepted |
+| 0017 | [Syntax help from the vendors' own documentation](./0017-syntax-help-panel.md) | Accepted |

@@ -34,12 +34,17 @@
                      Width="80" MinWidth="0" Margin="8,0" VerticalAlignment="Center" />
       </StackPanel>
     </Border>
-    <ae:TextEditor x:Name="Editor"
-                   Document="{Binding Document}"
-                   ShowLineNumbers="True"
-                   FontFamily="{StaticResource CodeFontFamily}"
-                   FontSize="13"
-                   HorizontalScrollBarVisibility="Auto"
-                   VerticalScrollBarVisibility="Auto" />
+    <Grid x:Name="EditorArea" ColumnDefinitions="*,Auto,Auto">
+      <ae:TextEditor x:Name="Editor" Grid.Column="0"
+                     Document="{Binding Document}"
+                     ShowLineNumbers="True"
+                     FontFamily="{StaticResource CodeFontFamily}"
+                     FontSize="13"
+                     HorizontalScrollBarVisibility="Auto"
+                     VerticalScrollBarVisibility="Auto" />
+      <GridSplitter Grid.Column="1" Width="5" ResizeDirection="Columns" IsVisible="{Binding IsHelpOpen}" />
+      <views:SyntaxHelpPanel x:Name="HelpPanel" Grid.Column="2" MinWidth="240"
+                             IsVisible="{Binding IsHelpOpen}" />
+    </Grid>
   </DockPanel>
 </UserControl>

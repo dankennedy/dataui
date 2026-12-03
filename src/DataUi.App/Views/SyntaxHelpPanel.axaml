@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             x:Class="DataUi.App.Views.SyntaxHelpPanel"
+             x:DataType="vm:QueryDocumentViewModel">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="6,2"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+        <TextBlock Grid.Column="0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                   Text="{Binding HelpTopic.Title, FallbackValue='Syntax help: put the caret on a keyword'}" />
+        <Button x:Name="BackButton" Grid.Column="1" Classes="toolbar" Content="‹" FontSize="16" ToolTip.Tip="Back" />
+        <Button x:Name="OpenInBrowserButton" Grid.Column="2" Classes="toolbar" Content="↗" ToolTip.Tip="Open in browser" />
+        <Button Grid.Column="3" Classes="toolbar" Content="✕" ToolTip.Tip="Close help (F1)" Command="{Binding CloseHelpCommand}" />
+      </Grid>
+    </Border>
+    <Border x:Name="WebViewHost" />
+  </DockPanel>
+</UserControl>

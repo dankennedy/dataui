@@ -62,7 +62,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         var document = new QueryDocumentViewModel($"console_{++consoleCounter}", services, profile, node.Database);
-        Documents.Add(document);
+        AddDocument(document);
         SelectedDocument = document;
     }
 
@@ -91,7 +91,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
 
             var document = new QueryDocumentViewModel(name, services, profile, database, definition);
-            Documents.Add(document);
+            AddDocument(document);
             SelectedDocument = document;
             StatusText = $"Opened the definition of {name}.";
         }
@@ -110,6 +110,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         var index = Documents.IndexOf(document);
+        document.SchemaChanged -= OnSchemaChanged;
         Documents.Remove(document);
         await document.DisposeAsync();
         if (Documents.Count > 0 && (SelectedDocument is null || SelectedDocument == document))
@@ -164,6 +165,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
         StatusText = $"Deleted connection {selected.Name}.";
     }
 
+    /// <summary>Searches query history and inserts the chosen SQL into the current console (Ctrl+H).</summary>
+    [RelayCommand]
+    private async Task ShowHistoryAsync()
+    {
+        if (SelectedDocument is not { } document)
+        {
+            StatusText = "Open a console to insert a query from history.";
+            return;
+        }
+
+        if (await dialogs.PickFromHistoryAsync(new HistorySearchViewModel(services.Store)) is { } sql)
+        {
+            document.InsertText(sql);
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(HasSelectedConnection))]
     private async Task RefreshAsync()
     {
@@ -175,6 +192,67 @@ public sealed partial class MainWindowViewModel : ObservableObject
             StatusText = $"Refreshed {node.Name}.";
         }
     }
+
+    private void AddDocument(QueryDocumentViewModel document)
+    {
+        document.SchemaChanged += OnSchemaChanged;
+        Documents.Add(document);
+    }
+
+    private void OnSchemaChanged(object? sender, SchemaChangedEventArgs e) => _ = RefreshAfterSchemaChangeAsync(e);
+
+    /// <summary>
+    /// Brings the cache and explorer up to date after a console's DDL. Databases never introspected
+    /// have nothing stale, so they are left to load on first expand.
+    /// </summary>
+    internal async Task RefreshAfterSchemaChangeAsync(SchemaChangedEventArgs change)
+    {
+        var profile = change.Connection;
+        var connectionNode = Explorer.Nodes.SelectMany(Flatten).OfType<ConnectionNodeViewModel>().FirstOrDefault(node => node.Profile.Id == profile.Id);
+        StatusText = $"Refreshing {profile.Name} after a schema change…";
+        try
+        {
+            foreach (var database in change.Databases)
+            {
+                var databaseNode = connectionNode?.Children.OfType<DatabaseNodeViewModel>()
+                    .FirstOrDefault(node => string.Equals(node.Name, database, StringComparison.OrdinalIgnoreCase));
+                if (databaseNode is { ChildrenLoaded: true })
+                {
+                    await databaseNode.RefreshAsync();
+                }
+                else if (await services.Store.GetSchemaAsync(profile.Id, database) is not null)
+                {
+                    await Task.Run(() => services.Schema.GetSchemaAsync(profile, database, refresh: true, CancellationToken.None));
+                }
+            }
+
+            if (change.DatabaseListChanged)
+            {
+                if (connectionNode is { ChildrenLoaded: true })
+                {
+                    await connectionNode.RefreshAsync();
+                }
+                else
+                {
+                    await Task.Run(() => services.Schema.GetDatabasesAsync(profile, refresh: true, CancellationToken.None));
+                }
+
+                foreach (var document in Documents.Where(document => document.Connection.Id == profile.Id))
+                {
+                    await document.ReloadDatabasesAsync();
+                }
+            }
+
+            StatusText = $"Refreshed {profile.Name} after a schema change.";
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            StatusText = $"Could not refresh {profile.Name} after a schema change: {services.Platforms.Get(profile.Platform).DescribeError(exception)}";
+        }
+    }
+
+    private static IEnumerable<ExplorerNodeViewModel> Flatten(ExplorerNodeViewModel node) =>
+        node is FolderNodeViewModel ? [node, .. node.Children.SelectMany(Flatten)] : [node];
 
     private bool HasSelectedConnection() => Explorer.SelectedNode?.Profile is not null;
 

@@ -112,6 +112,156 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task DDL_in_a_console_refreshes_the_explorer_and_keeps_expanded_nodes_open()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 3);
+        database.Children.Single(node => node.Name == "customer").IsExpanded = true;
+
+        viewModel.Explorer.SelectedNode = database;
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        document.ExecuteCommand.Execute("CREATE TABLE widget (widget_id INTEGER PRIMARY KEY)");
+
+        await WaitUntil(() => database.Children.Any(node => node.Name == "widget"));
+        database.Children.Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
+        (await environment.Store.GetSchemaAsync(environment.SampleProfile.Id, "main"))!.Objects.Should().Contain(item => item.Name == "widget");
+        await WaitUntil(() => viewModel.StatusText == "Refreshed Sample after a schema change.");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_H_searches_history_and_inserts_the_chosen_sql_at_the_caret_with_its_line_endings()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        HistorySearchViewModel? shown = null;
+        var dialogs = new FakeDialogService
+        {
+            PickFromHistory = async search =>
+            {
+                shown = search;
+                await search.Searched;
+                search.SearchText = "ORDERS";
+                await search.Searched;
+                return search.SelectedItem?.Sql;
+            },
+        };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        const string query = "select *\r\nfrom orders\r\nwhere order_id = 1";
+        foreach (var sql in new[] { query, "select 1", query })
+        {
+            document.ExecuteCommand.Execute(sql);
+            await WaitUntil(() => !document.IsExecuting);
+        }
+
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "-- before\n-- after";
+        editor.CaretOffset = "-- before\n".Length;
+        editor.TextArea.Focus();
+        window.KeyPressQwerty(PhysicalKey.H, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text.Length > "-- before\n-- after".Length);
+
+        shown!.FromDate.Should().Be(DateTime.Today.AddMonths(-1));
+        shown.ToDate.Should().Be(DateTime.Today);
+        shown.Items.Should().ContainSingle("the query ran twice but is listed once, and select 1 does not match")
+            .Which.Connection.Should().Be("Sample · main");
+        editor.Text.Should().Be("-- before\n" + query + "-- after");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_C_cancels_a_running_query_even_with_its_sql_selected()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n";
+
+        document.ExecuteCommand.Execute(editor.Text);
+        await WaitUntil(() => document.IsExecuting);
+        editor.TextArea.Focus();
+        editor.Select(0, editor.Text.Length);
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        await WaitUntil(() => !document.IsExecuting);
+
+        document.Messages.Messages.Select(message => message.Text).Should().Contain(["Cancelling…", "Execution cancelled."]);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task F1_opens_the_official_page_for_the_keyword_at_the_caret_and_closes_again()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "PRAGMA table_info(orders);\nSELECT group_concat(note) FROM orders";
+        editor.CaretOffset = 2;
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+
+        document.IsHelpOpen.Should().BeTrue();
+        document.HelpTopic!.Url.Should().Be(new Uri("https://sqlite.org/pragma.html"));
+        var panel = window.GetVisualDescendants().OfType<SyntaxHelpPanel>().Single();
+        panel.IsVisible.Should().BeTrue();
+        panel.WebView.Should().NotBeNull();
+        panel.Bounds.Width.Should().BeGreaterThan(200);
+
+        editor.CaretOffset = editor.Text.IndexOf("group_concat", StringComparison.Ordinal) + 3;
+        await WaitUntil(() => document.HelpTopic.Title == "GROUP CONCAT");
+        document.HelpTopic.Url.Should().Be(new Uri("https://sqlite.org/lang_aggfunc.html#group_concat"));
+        SaveFrame(window, "main-window-syntax-help.png");
+
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        document.IsHelpOpen.Should().BeFalse();
+        panel.IsVisible.Should().BeFalse();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_messages_tab_clear_button_removes_every_message()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        document.ExecuteCommand.Execute("select 1");
+        await WaitUntil(() => !document.IsExecuting);
+        document.SelectedOutputTab = document.Messages;
+        Dispatcher.UIThread.RunJobs();
+        document.Messages.Messages.Should().NotBeEmpty();
+
+        var clear = window.GetVisualDescendants().OfType<Button>().Single(button => ToolTip.GetTip(button) as string == "Clear messages");
+        clear.Command!.Execute(clear.CommandParameter);
+
+        document.Messages.Messages.Should().BeEmpty();
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
@@ -183,8 +333,12 @@ public sealed class MainWindowTests
     private static async Task<AppServices> CreateServicesAsync(TestEnvironment environment) =>
         await AppServices.CreateAsync(environment.Directory, environment.Secrets, new FakeDialogService());
 
+    private static Task<(MainWindow Window, MainWindowViewModel ViewModel)> ShowMainWindowAsync(
+        TestEnvironment environment, params ConnectionProfile[] otherConnections) =>
+        ShowMainWindowAsync(environment, new FakeDialogService(), otherConnections);
+
     private static async Task<(MainWindow Window, MainWindowViewModel ViewModel)> ShowMainWindowAsync(
-        TestEnvironment environment, params ConnectionProfile[] otherConnections)
+        TestEnvironment environment, FakeDialogService dialogs, params ConnectionProfile[] otherConnections)
     {
         var services = await CreateServicesAsync(environment);
         await services.Store.SaveConnectionAsync(environment.SampleProfile);
@@ -193,7 +347,7 @@ public sealed class MainWindowTests
             await services.Store.SaveConnectionAsync(profile);
         }
 
-        var viewModel = new MainWindowViewModel(services, new FakeDialogService());
+        var viewModel = new MainWindowViewModel(services, dialogs);
         var window = new MainWindow { DataContext = viewModel, Width = 1400, Height = 850 };
         window.Show();
         await viewModel.InitialiseAsync();
@@ -241,6 +395,10 @@ public sealed class MainWindowTests
         }
 
         public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(true);
+
+        public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
+
+        public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) => PickFromHistory(search);
 
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
