@@ -1,13 +1,42 @@
 # DataUi
 
 A fast, cross-platform desktop SQL client for SQL Server / Azure SQL, PostgreSQL, MySQL and
-SQLite, built with C#, .NET 11 and Avalonia.
+SQLite, built with C#, .NET 11 and Avalonia. Windows and Linux builds are released; macOS builds
+from source.
 
-Status: early scaffold. The main window, panes, editor and results grid exist; no database
-connectivity yet. See [plans/001-architecture-and-roadmap.md](./plans/001-architecture-and-roadmap.md).
+## Features
+
+- Connections in folders, with password, Microsoft Entra ID and Azure CLI sign-in; passwords in
+  the operating system's secure store. Export and import connections between machines.
+- A database explorer with schemas, tables, views, routines and columns, cached locally.
+- An editor with per-dialect highlighting, schema-aware completion, F1 help from each vendor's
+  official documentation, find and replace, multi-occurrence editing (Ctrl+D), comment toggling
+  and a SQL formatter.
+- Results that stream into a fast grid as they arrive; queries cancel promptly, even on SQL
+  Server batches streaming messages.
+- Query history with search (Ctrl+H), export to CSV, tab-delimited or JSON Lines with no row
+  limit (Ctrl+E), generated DDL for tables, and a relationship diagram with inferred
+  relationships, auto arrange and image export.
+- Restore a `.bacpac`, PostgreSQL dump or MySQL dump into a new database.
+
+## Install
+
+Download a package from the [Releases](../../releases) page and follow
+[docs/installing.md](./docs/installing.md) (also included in each package as `INSTALL.md`).
+
+## Build from source
+
+Requires the .NET 11 SDK.
 
 ```sh
 dotnet run --project src/DataUi.App
+dotnet test --project tests/DataUi.Tests
 ```
 
-Contributors and AI agents: start with [AGENTS.md](./AGENTS.md).
+More in [docs/development.md](./docs/development.md). Contributors and AI agents: start with
+[AGENTS.md](./AGENTS.md).
+
+## Licence
+
+MIT; see [LICENSE](./LICENSE). Bundled fonts, icons and libraries are under their own licences;
+see [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
