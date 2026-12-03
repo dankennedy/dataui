@@ -90,13 +90,18 @@
               <PathIcon Classes="glyph" Data="{StaticResource IconAdd}" />
             </Button>
           </Grid>
-          <ContentControl Content="{Binding SelectedDocument}">
-            <ContentControl.DataTemplates>
-              <DataTemplate DataType="vm:QueryDocumentViewModel">
-                <views:QueryEditorView />
-              </DataTemplate>
-            </ContentControl.DataTemplates>
-          </ContentControl>
+          <Panel>
+            <ContentControl Content="{Binding SelectedDocument}">
+              <ContentControl.DataTemplates>
+                <DataTemplate DataType="vm:QueryDocumentViewModel">
+                  <views:QueryEditorView />
+                </DataTemplate>
+              </ContentControl.DataTemplates>
+            </ContentControl>
+            <TextBlock IsVisible="{Binding SelectedDocument, Converter={x:Static ObjectConverters.IsNull}}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6" TextAlignment="Center"
+                       Text="Select a connection or database in the explorer and press + to open a console, or double-click a database." />
+          </Panel>
         </DockPanel>
 
         <GridSplitter Grid.Row="1" ResizeDirection="Rows" />

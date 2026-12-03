@@ -17,4 +17,5 @@ public sealed record SchemaObject(string? Schema, string Name, SchemaObjectKind 
 public sealed record DatabaseSchema(string Database, IReadOnlyList<SchemaObject> Objects, DateTimeOffset LoadedAt);
 
 /// <summary>The databases visible on a connection, as loaded from the server or the local cache.</summary>
-public sealed record DatabaseList(IReadOnlyList<string> Databases, DateTimeOffset LoadedAt);
+/// <param name="Warning">Why the list may be incomplete, for this load only; not cached.</param>
+public sealed record DatabaseList(IReadOnlyList<string> Databases, DateTimeOffset LoadedAt, string? Warning = null);

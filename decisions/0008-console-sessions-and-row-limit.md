@@ -8,6 +8,9 @@
 - **Each console owns one database session** (one open connection), opened on first run and kept
   until the console closes, so temp tables, variables and `SET` options persist between runs.
   Consoles never share a session. Explorer introspection uses separate pooled connections.
+- **A console belongs to one connection** for its life (owner, 2026-12-03): it opens on the
+  connection or database selected in the explorer and offers only database and row-limit pickers.
+  There is no connection picker and no empty console at startup.
 - **Row limit:** each result set fetches at most **500 rows by default** (200 until decision 0014). A per-console selector
   offers larger limits and **All**. A result that hit the limit is marked as having more rows.
   Rows stream into the grid as they arrive at every limit (decision 0011).

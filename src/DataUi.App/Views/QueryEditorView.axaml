@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:DataUi.App.ViewModels"
-             xmlns:conn="using:DataUi.Core.Connections"
              xmlns:ae="using:AvaloniaEdit"
              x:Class="DataUi.App.Views.QueryEditorView"
              x:DataType="vm:QueryDocumentViewModel">
@@ -15,15 +14,8 @@
         <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">
           <PathIcon Classes="glyph" Data="{StaticResource IconStop}" />
         </Button>
-        <ComboBox x:Name="ConnectionPicker" MinWidth="180" MaxWidth="280" PlaceholderText="Choose connection"
-                  ToolTip.Tip="Connection"
-                  ItemsSource="{Binding Connections}" SelectedItem="{Binding SelectedConnection, Mode=TwoWay}">
-          <ComboBox.ItemTemplate>
-            <DataTemplate DataType="conn:ConnectionProfile">
-              <TextBlock Text="{Binding Name}" />
-            </DataTemplate>
-          </ComboBox.ItemTemplate>
-        </ComboBox>
+        <TextBlock Text="{Binding Connection.Name}" VerticalAlignment="Center" Margin="6,0,2,0"
+                   MaxWidth="280" TextTrimming="CharacterEllipsis" ToolTip.Tip="Connection" />
         <ComboBox x:Name="DatabasePicker" MinWidth="140" MaxWidth="260" PlaceholderText="Database"
                   ToolTip.Tip="Database"
                   ItemsSource="{Binding Databases}" SelectedItem="{Binding SelectedDatabase, Mode=TwoWay}" />

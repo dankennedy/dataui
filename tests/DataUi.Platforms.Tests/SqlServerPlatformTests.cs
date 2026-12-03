@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using DataUi.Core.Execution;
 using DataUi.Core.Schema;
+using DataUi.Storage;
 
 namespace DataUi.Platforms.Tests;
 
@@ -16,6 +17,27 @@ public sealed class SqlServerPlatformTests(SqlServerFixture fixture) : IClassFix
         var databases = await platform.GetDatabasesAsync(connection, CancellationToken.None);
 
         databases.Should().Contain(["master", "sales"]);
+    }
+
+    [Fact]
+    public async Task Schema_service_lists_databases_from_master_when_the_profile_names_another_database()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        var folder = Directory.CreateTempSubdirectory("dataui-tests-");
+        try
+        {
+            var store = await LocalStore.OpenAsync(Path.Combine(folder.FullName, "store.db"));
+            var service = new SchemaService(fixture.Connections, store, TimeProvider.System);
+
+            var databases = await service.GetDatabasesAsync(fixture.Profile with { Database = "sales" }, refresh: true, CancellationToken.None);
+
+            databases.Databases.Should().Contain(["master", "sales"]);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            folder.Delete(recursive: true);
+        }
     }
 
     [Fact]

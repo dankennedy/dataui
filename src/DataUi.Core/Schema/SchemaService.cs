@@ -1,4 +1,6 @@
+using System.Data.Common;
 using DataUi.Core.Connections;
+using DataUi.Core.Platforms;
 using DataUi.Core.Storage;
 
 namespace DataUi.Core.Schema;
@@ -15,11 +17,39 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         }
 
         var platform = connections.Platforms.Get(profile.Platform);
-        await using var connection = await connections.OpenAsync(profile, profile.Database, cancellationToken).ConfigureAwait(false);
+        var (connection, warning) = await OpenCatalogAsync(platform, profile, cancellationToken).ConfigureAwait(false);
+        await using var _ = connection.ConfigureAwait(false);
         var names = await platform.GetDatabasesAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (!string.IsNullOrEmpty(profile.Database) && !names.Contains(profile.Database, StringComparer.OrdinalIgnoreCase))
+        {
+            names = [.. names, profile.Database];
+        }
+
         var databases = new DatabaseList([.. names.Order(StringComparer.OrdinalIgnoreCase)], timeProvider.GetLocalNow());
         await cache.SaveDatabasesAsync(profile.Id, databases, cancellationToken).ConfigureAwait(false);
-        return databases;
+        return databases with { Warning = warning };
+    }
+
+    // A login may be able to open its own database but not the catalog database (a contained
+    // database user), so fall back to the profile's database.
+    private async Task<(DbConnection Connection, string? Warning)> OpenCatalogAsync(
+        IDatabasePlatform platform, ConnectionProfile profile, CancellationToken cancellationToken)
+    {
+        string? warning = null;
+        var catalog = platform.CatalogDatabase;
+        if (catalog is not null && !string.Equals(catalog, profile.Database, StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return (await connections.OpenAsync(profile, catalog, cancellationToken).ConfigureAwait(false), null);
+            }
+            catch (DbException exception) when (!string.IsNullOrEmpty(profile.Database))
+            {
+                warning = $"Could not open {catalog} to list every database, so only those visible from {profile.Database} are shown: {platform.DescribeError(exception)}";
+            }
+        }
+
+        return (await connections.OpenAsync(profile, profile.Database, cancellationToken).ConfigureAwait(false), warning);
     }
 
     public async Task<DatabaseSchema> GetSchemaAsync(

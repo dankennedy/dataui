@@ -29,6 +29,12 @@ public interface IDatabasePlatform
     /// <param name="password">The resolved password for password authentication, else null.</param>
     Task<DbConnection> OpenAsync(ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The database to list databases from, when it differs from the one the profile connects to;
+    /// null to use the profile's database.
+    /// </summary>
+    string? CatalogDatabase { get; }
+
     Task<IReadOnlyList<string>> GetDatabasesAsync(DbConnection connection, CancellationToken cancellationToken);
 
     /// <summary>Tables, views and routines (with columns) of the connection's current database.</summary>
