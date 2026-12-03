@@ -12,14 +12,14 @@
       <Grid ColumnDefinitions="130,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
         <TextBlock Grid.Row="0" Text="File" VerticalAlignment="Center" />
         <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-          <TextBox x:Name="FileBox" Text="{Binding FilePath}" Watermark="A .bacpac, or a PostgreSQL or MySQL dump" />
+          <TextBox x:Name="FileBox" Text="{Binding FilePath}" PlaceholderText="A .bacpac, or a PostgreSQL or MySQL dump" />
           <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" />
         </Grid>
         <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FormatText}" Opacity="0.7" />
         <TextBlock Grid.Row="2" Text="New database" VerticalAlignment="Center" />
         <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TargetDatabase}" />
         <TextBlock Grid.Row="3" Text="Restore tool" VerticalAlignment="Center" />
-        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ToolPath}" Watermark="Found automatically, or enter its path" />
+        <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ToolPath}" PlaceholderText="Found automatically, or enter its path" />
         <CheckBox Grid.Row="4" Grid.Column="1" Content="Stop at the first error (otherwise errors are logged and the restore carries on)"
                   IsChecked="{Binding StopOnFirstError}" IsVisible="{Binding OffersStopOnError}" />
       </Grid>

@@ -33,6 +33,15 @@
             <Button Classes="toolbar" ToolTip.Tip="Open a console on the selection" Command="{Binding OpenConsoleCommand}">
               <PathIcon Classes="glyph" Data="{StaticResource IconConsole}" />
             </Button>
+            <Button x:Name="MoreButton" Classes="toolbar" ToolTip.Tip="More">
+              <PathIcon Classes="glyph" Data="{StaticResource IconMore}" />
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="Export connections…" Command="{Binding ExportConnectionsCommand}" />
+                  <MenuItem Header="Import connections…" Command="{Binding ImportConnectionsCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
           </StackPanel>
         </Grid>
         <TreeView x:Name="ExplorerTree"

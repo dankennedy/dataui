@@ -207,6 +207,57 @@ public sealed partial class MainWindowViewModel : ObservableObject
         SelectedDocument = diagram;
     }
 
+    /// <summary>Saves every connection to a JSON file, without passwords, to import on another machine.</summary>
+    [RelayCommand]
+    private async Task ExportConnectionsAsync()
+    {
+        var connections = Explorer.Connections.ToList();
+        if (connections.Count == 0)
+        {
+            StatusText = "There are no connections to export.";
+            return;
+        }
+
+        if (await dialogs.PickSavePathAsync("Export connections", "dataui-connections.json", "DataUi connections", ".json") is not { } path)
+        {
+            return;
+        }
+
+        await DataUi.Storage.ConnectionFile.WriteAsync(path, connections);
+        StatusText = $"Exported {connections.Count} connections to {path}. Passwords are not included.";
+    }
+
+    /// <summary>Adds the connections in an exported file; one already here (same id) is updated.</summary>
+    [RelayCommand]
+    private async Task ImportConnectionsAsync()
+    {
+        if (await dialogs.PickOpenFileAsync("Import connections", "DataUi connections", ["*.json"]) is not { } path)
+        {
+            return;
+        }
+
+        IReadOnlyList<Core.Connections.ConnectionProfile> imported;
+        try
+        {
+            imported = await DataUi.Storage.ConnectionFile.ReadAsync(path);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"Could not import {Path.GetFileName(path)}: {exception.Message}";
+            return;
+        }
+
+        var existing = Explorer.Connections.Select(profile => profile.Id).ToHashSet();
+        foreach (var profile in imported)
+        {
+            await services.Store.SaveConnectionAsync(profile);
+        }
+
+        await Explorer.LoadAsync();
+        var added = imported.Count(profile => !existing.Contains(profile.Id));
+        StatusText = $"Imported {imported.Count} connections ({added} new, {imported.Count - added} updated). Passwords are asked for on first use.";
+    }
+
     /// <summary>Restores a dump into a new database on the selected connection.</summary>
     [RelayCommand(CanExecute = nameof(CanRestore))]
     private async Task RestoreDatabaseAsync()
