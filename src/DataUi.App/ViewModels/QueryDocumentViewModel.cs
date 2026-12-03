@@ -93,6 +93,23 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }
 
+    /// <summary>Raised to put text at the editor's caret; the view handles it, as only it knows the caret.</summary>
+    public event EventHandler<string>? InsertRequested;
+
+    /// <summary>Inserts <paramref name="text"/> unchanged (line endings included) at the caret, or at the end with no editor.</summary>
+    public void InsertText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (InsertRequested is { } handler)
+        {
+            handler(this, text);
+        }
+        else
+        {
+            Document.Insert(Document.TextLength, text);
+        }
+    }
+
     /// <summary>Raised after a run whose SQL contains DDL, whether or not every statement succeeded.</summary>
     public event EventHandler<SchemaChangedEventArgs>? SchemaChanged;
 
