@@ -86,6 +86,36 @@ public sealed class LocalStoreTests
         (await environment.Store.GetRecentAsync(10)).Select(entry => entry.Sql).Should().Equal("recent", "kept");
     }
 
+    [Fact]
+    public async Task History_search_matches_every_word_in_sql_or_connection_name_within_the_dates()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var store = environment.Store;
+        await store.SaveConnectionAsync(environment.SampleProfile);
+        var now = DateTimeOffset.Now;
+        var other = Guid.NewGuid();
+        QueryHistoryEntry Entry(Guid connection, string sql, DateTimeOffset startedAt) =>
+            new(connection, "main", sql, startedAt, TimeSpan.Zero, 0, ExecutionStatus.Succeeded, null);
+
+        var sample = environment.SampleProfile.Id;
+        await store.AddAsync(Entry(sample, "select * from orders where total > 50", now.AddDays(-40)));
+        await store.AddAsync(Entry(sample, "select * from orders where total > 50", now.AddMinutes(-5)));
+        await store.AddAsync(Entry(sample, "select * from customer", now.AddMinutes(-4)));
+        await store.AddAsync(Entry(other, "select * from orders where note like '50%'", now.AddMinutes(-3)));
+
+        async Task<string[]> Search(string? text, int days = 31) =>
+            [.. (await store.SearchHistoryAsync(text, now.AddDays(-days), now.AddMinutes(1), 100)).Select(result => $"{result.ConnectionName ?? "deleted"}: {result.Entry.Sql}")];
+
+        (await Search(null)).Should().Equal(
+            "deleted: select * from orders where note like '50%'",
+            "Sample: select * from customer",
+            "Sample: select * from orders where total > 50");
+        (await Search("ORDERS sample")).Should().Equal("Sample: select * from orders where total > 50");
+        (await Search("50%")).Should().Equal("deleted: select * from orders where note like '50%'");
+        (await Search("customer", days: 1)).Should().Equal("Sample: select * from customer");
+        (await Search("total", days: 100)).Should().ContainSingle("a query run again is listed once, at its latest run");
+    }
+
     private sealed class NoPasswordPrompt : IPasswordPrompt
     {
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);

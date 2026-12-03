@@ -72,6 +72,10 @@ public sealed class ConnectionEditorTests
 
         public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(false);
 
+        public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
+
+        public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) => PickFromHistory(search);
+
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 }

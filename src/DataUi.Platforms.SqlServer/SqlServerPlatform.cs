@@ -128,17 +128,30 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
     {
         var sql = (SqlConnection)connection;
+
+        // Otherwise errors (severity 11 to 16) reach the client only as one exception when the batch
+        // ends, so a loop's RAISERROR ... WITH NOWAIT would show nothing until it finished. As
+        // messages they arrive when the server sends them, as in SSMS.
+        var firedOnUserErrors = sql.FireInfoMessageEventOnUserErrors;
+        sql.FireInfoMessageEventOnUserErrors = true;
         void Handler(object sender, SqlInfoMessageEventArgs e)
         {
             foreach (SqlError error in e.Errors)
             {
-                onMessage(ExecutionMessage.Info(error.Message));
+                onMessage(error.Class > 10 ? ExecutionMessage.Error(Describe(error)) : ExecutionMessage.Info(error.Message));
             }
         }
 
         sql.InfoMessage += Handler;
-        return new Unsubscriber(() => sql.InfoMessage -= Handler);
+        return new Unsubscriber(() =>
+        {
+            sql.InfoMessage -= Handler;
+            sql.FireInfoMessageEventOnUserErrors = firedOnUserErrors;
+        });
     }
+
+    private static string Describe(SqlError error) =>
+        string.Create(CultureInfo.InvariantCulture, $"Msg {error.Number}, Level {error.Class}, State {error.State}, Line {error.LineNumber}: {error.Message}");
 
     public override string DescribeError(Exception exception)
     {
@@ -155,7 +168,7 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
                 text.AppendLine();
             }
 
-            text.Append(CultureInfo.InvariantCulture, $"Msg {error.Number}, Level {error.Class}, State {error.State}, Line {error.LineNumber}: {error.Message}");
+            text.Append(Describe(error));
         }
 
         return text.Length > 0 ? text.ToString() : sql.Message;

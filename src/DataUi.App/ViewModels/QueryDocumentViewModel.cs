@@ -93,6 +93,23 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// <summary>Completes when the connection's databases have been listed.</summary>
     public Task DatabasesLoaded { get; }
 
+    /// <summary>Raised to put text at the editor's caret; the view handles it, as only it knows the caret.</summary>
+    public event EventHandler<string>? InsertRequested;
+
+    /// <summary>Inserts <paramref name="text"/> unchanged (line endings included) at the caret, or at the end with no editor.</summary>
+    public void InsertText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (InsertRequested is { } handler)
+        {
+            handler(this, text);
+        }
+        else
+        {
+            Document.Insert(Document.TextLength, text);
+        }
+    }
+
     /// <summary>Raised after a run whose SQL contains DDL, whether or not every statement succeeded.</summary>
     public event EventHandler<SchemaChangedEventArgs>? SchemaChanged;
 
@@ -158,7 +175,29 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     private bool CanExecute(string? sql) => !IsExecuting;
 
     [RelayCommand(CanExecute = nameof(IsExecuting))]
-    private void Cancel() => executionCancellation?.Cancel();
+    private void Cancel()
+    {
+        if (executionCancellation is not { IsCancellationRequested: false } cancellation)
+        {
+            return;
+        }
+
+        Messages.Add(ExecutionMessage.Warning("Cancelling…"));
+
+        // Drivers cancel from the token's callbacks and may wait on the server to acknowledge
+        // (SqlClient does), which would freeze the window if run on the UI thread.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The run finished while the request was on its way.
+            }
+        });
+    }
 
     public async ValueTask DisposeAsync()
     {

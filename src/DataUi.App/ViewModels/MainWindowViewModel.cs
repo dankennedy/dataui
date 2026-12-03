@@ -165,6 +165,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
         StatusText = $"Deleted connection {selected.Name}.";
     }
 
+    /// <summary>Searches query history and inserts the chosen SQL into the current console (Ctrl+H).</summary>
+    [RelayCommand]
+    private async Task ShowHistoryAsync()
+    {
+        if (SelectedDocument is not { } document)
+        {
+            StatusText = "Open a console to insert a query from history.";
+            return;
+        }
+
+        if (await dialogs.PickFromHistoryAsync(new HistorySearchViewModel(services.Store)) is { } sql)
+        {
+            document.InsertText(sql);
+        }
+    }
+
     [RelayCommand(CanExecute = nameof(HasSelectedConnection))]
     private async Task RefreshAsync()
     {

@@ -16,6 +16,7 @@ public sealed partial class QueryEditorView : UserControl
     private SqlRegistryOptions? registryOptions;
     private string? grammarScope;
     private bool swallowNextTextInput;
+    private QueryDocumentViewModel? insertSource;
 
     public QueryEditorView()
     {
@@ -24,7 +25,20 @@ public sealed partial class QueryEditorView : UserControl
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
-        DataContextChanged += (_, _) => ApplyGrammar();
+        DataContextChanged += (_, _) =>
+        {
+            ApplyGrammar();
+            if (insertSource is not null)
+            {
+                insertSource.InsertRequested -= OnInsertRequested;
+            }
+
+            insertSource = DataContext as QueryDocumentViewModel;
+            if (insertSource is not null)
+            {
+                insertSource.InsertRequested += OnInsertRequested;
+            }
+        };
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -62,6 +76,14 @@ public sealed partial class QueryEditorView : UserControl
     }
 
     // Each console highlights the dialect of its connection.
+    // Document.Replace keeps the text as given; pasting through the text area would normalise line endings.
+    private void OnInsertRequested(object? sender, string text)
+    {
+        Editor.Document.Replace(Editor.SelectionStart, Editor.SelectionLength, text);
+        Editor.SelectionLength = 0;
+        Editor.TextArea.Focus();
+    }
+
     private void ApplyGrammar()
     {
         if (textMate is null || DataContext is not QueryDocumentViewModel document)
@@ -84,6 +106,14 @@ public sealed partial class QueryEditorView : UserControl
         {
             ExecuteCurrent();
             swallowNextTextInput = true;
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.C || e.Key == Key.C)
+            && DataContext is QueryDocumentViewModel { IsExecuting: true } document)
+        {
+            // While a query runs Ctrl+C stops it, as in a terminal, even with the run's SQL still selected.
+            swallowNextTextInput = false;
+            document.CancelCommand.Execute(null);
             e.Handled = true;
         }
         else

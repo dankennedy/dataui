@@ -135,6 +135,74 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_H_searches_history_and_inserts_the_chosen_sql_at_the_caret_with_its_line_endings()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        HistorySearchViewModel? shown = null;
+        var dialogs = new FakeDialogService
+        {
+            PickFromHistory = async search =>
+            {
+                shown = search;
+                await search.Searched;
+                search.SearchText = "ORDERS";
+                await search.Searched;
+                return search.SelectedItem?.Sql;
+            },
+        };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        const string query = "select *\r\nfrom orders\r\nwhere order_id = 1";
+        foreach (var sql in new[] { query, "select 1", query })
+        {
+            document.ExecuteCommand.Execute(sql);
+            await WaitUntil(() => !document.IsExecuting);
+        }
+
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "-- before\n-- after";
+        editor.CaretOffset = "-- before\n".Length;
+        editor.TextArea.Focus();
+        window.KeyPressQwerty(PhysicalKey.H, RawInputModifiers.Control);
+        await WaitUntil(() => editor.Text.Length > "-- before\n-- after".Length);
+
+        shown!.FromDate.Should().Be(DateTime.Today.AddMonths(-1));
+        shown.ToDate.Should().Be(DateTime.Today);
+        shown.Items.Should().ContainSingle("the query ran twice but is listed once, and select 1 does not match")
+            .Which.Connection.Should().Be("Sample · main");
+        editor.Text.Should().Be("-- before\n" + query + "-- after");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Ctrl_C_cancels_a_running_query_even_with_its_sql_selected()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedDocument!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n";
+
+        document.ExecuteCommand.Execute(editor.Text);
+        await WaitUntil(() => document.IsExecuting);
+        editor.TextArea.Focus();
+        editor.Select(0, editor.Text.Length);
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        await WaitUntil(() => !document.IsExecuting);
+
+        document.Messages.Messages.Select(message => message.Text).Should().Contain(["Cancelling…", "Execution cancelled."]);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Console_runs_against_the_selected_database_with_the_default_500_row_limit()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1_000);
@@ -206,8 +274,12 @@ public sealed class MainWindowTests
     private static async Task<AppServices> CreateServicesAsync(TestEnvironment environment) =>
         await AppServices.CreateAsync(environment.Directory, environment.Secrets, new FakeDialogService());
 
+    private static Task<(MainWindow Window, MainWindowViewModel ViewModel)> ShowMainWindowAsync(
+        TestEnvironment environment, params ConnectionProfile[] otherConnections) =>
+        ShowMainWindowAsync(environment, new FakeDialogService(), otherConnections);
+
     private static async Task<(MainWindow Window, MainWindowViewModel ViewModel)> ShowMainWindowAsync(
-        TestEnvironment environment, params ConnectionProfile[] otherConnections)
+        TestEnvironment environment, FakeDialogService dialogs, params ConnectionProfile[] otherConnections)
     {
         var services = await CreateServicesAsync(environment);
         await services.Store.SaveConnectionAsync(environment.SampleProfile);
@@ -216,7 +288,7 @@ public sealed class MainWindowTests
             await services.Store.SaveConnectionAsync(profile);
         }
 
-        var viewModel = new MainWindowViewModel(services, new FakeDialogService());
+        var viewModel = new MainWindowViewModel(services, dialogs);
         var window = new MainWindow { DataContext = viewModel, Width = 1400, Height = 850 };
         window.Show();
         await viewModel.InitialiseAsync();
@@ -264,6 +336,10 @@ public sealed class MainWindowTests
         }
 
         public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(true);
+
+        public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
+
+        public Task<string?> PickFromHistoryAsync(HistorySearchViewModel search) => PickFromHistory(search);
 
         public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }

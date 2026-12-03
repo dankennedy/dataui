@@ -26,6 +26,11 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     public virtual bool ValueTypesVaryByRow => false;
 
+    /// <summary>Nothing by default: the server platforms' drivers cancel through the token.</summary>
+    public virtual void Interrupt(DbConnection connection)
+    {
+    }
+
     public virtual Type GetFieldType(DbDataReader reader, int ordinal) => reader.GetFieldType(ordinal);
 
     public virtual bool TryReadValue(DbDataReader reader, int ordinal, out object? value)

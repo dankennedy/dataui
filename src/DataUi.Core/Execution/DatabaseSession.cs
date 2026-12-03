@@ -66,13 +66,29 @@ public sealed class DatabaseSession : IAsyncDisposable
         var resultSets = new List<ResultSet>();
         long rowsFetched = 0;
         ExecutionResult result;
+
+        // Platforms may report errors as messages while the batch runs (SQL Server does, so they
+        // show as they happen); any such error fails the run.
+        string? firstError = null;
+        void Report(ExecutionMessage message)
+        {
+            if (message.Severity == MessageSeverity.Error)
+            {
+                Interlocked.CompareExchange(ref firstError, message.Text, null);
+            }
+
+            onMessage(message);
+        }
+
         try
         {
             var open = await EnsureOpenAsync(onMessage, cancellationToken).ConfigureAwait(false);
-            using var messages = platform.SubscribeToMessages(open, onMessage);
-            rowsFetched = await RunAsync(open, sql, options, resultSets, onMessage, onResultSet, cancellationToken).ConfigureAwait(false);
+            using var messages = platform.SubscribeToMessages(open, Report);
+            rowsFetched = await RunAsync(open, sql, options, resultSets, Report, onResultSet, cancellationToken).ConfigureAwait(false);
             Database = NullIfEmpty(open.Database) ?? Database;
-            result = new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database);
+            result = firstError is null
+                ? new(ExecutionStatus.Succeeded, resultSets, stopwatch.Elapsed, rowsFetched, null, Database)
+                : new(ExecutionStatus.Failed, resultSets, stopwatch.Elapsed, rowsFetched, firstError, Database);
         }
         catch (Exception exception) when (IsCancellation(exception, cancellationToken))
         {
@@ -183,6 +199,7 @@ public sealed class DatabaseSession : IAsyncDisposable
         command.CommandText = sql;
         command.CommandTimeout = 0; // Runs until finished or cancelled by the user.
         using var commandHooks = platform.PrepareCommand(command, onMessage);
+        using var interrupt = cancellationToken.Register(() => platform.Interrupt(open));
 
         long rowsFetched = 0;
         int recordsAffected;
