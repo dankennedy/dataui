@@ -578,6 +578,28 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task Ctrl_Alt_L_formats_the_console_and_one_undo_restores_it()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, editor, _) = await OpenConsoleEditorAsync(environment);
+        const string messy = "select order_id,total from orders where total>1 order by total";
+        editor.Text = messy;
+        editor.TextArea.Focus();
+
+        window.KeyPressQwerty(PhysicalKey.L, RawInputModifiers.Control | RawInputModifiers.Alt);
+
+        editor.Text.ReplaceLineEndings("\n").Should().Be("SELECT\n    order_id,\n    total\nFROM\n    orders\nWHERE\n    total > 1\nORDER BY\n    total");
+        window.KeyPressQwerty(PhysicalKey.Z, RawInputModifiers.Control);
+        editor.Text.Should().Be(messy, "formatting is one undo step");
+
+        editor.Text = "-- keep\nselect 1;\nselect a from t where x=1";
+        editor.Select("-- keep\nselect 1;\n".Length, "select a from t where x=1".Length);
+        window.KeyPressQwerty(PhysicalKey.F, RawInputModifiers.Shift | RawInputModifiers.Alt);
+        editor.Text.ReplaceLineEndings("\n").Should().Be("-- keep\nselect 1;\nSELECT\n    a\nFROM\n    t\nWHERE\n    x = 1", "only the selection is formatted");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Ctrl_R_opens_find_and_replace()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);

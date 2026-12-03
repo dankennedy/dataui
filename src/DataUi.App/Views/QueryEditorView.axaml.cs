@@ -9,6 +9,7 @@ using AvaloniaEdit.TextMate;
 using DataUi.App.ViewModels;
 using DataUi.App.Views.Highlighting;
 using DataUi.Core.Completion;
+using DataUi.Core.Formatting;
 using TextMateSharp.Grammars;
 
 namespace DataUi.App.Views;
@@ -38,6 +39,7 @@ public sealed partial class QueryEditorView : UserControl
         Editor.TextArea.AddHandler(PointerPressedEvent, (_, _) => multiSelection.Clear(), RoutingStrategies.Tunnel, handledEventsToo: true);
         RunButton.Click += (_, _) => ExecuteCurrent();
         ExportButton.Click += (_, _) => ExportCurrent();
+        FormatButton.Click += (_, _) => FormatCurrent();
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
@@ -301,6 +303,15 @@ public sealed partial class QueryEditorView : UserControl
             return true;
         }
 
+        // Ctrl+Alt+L (as in DataGrip) or Shift+Alt+F (as in VS Code) formats the SQL.
+        if ((e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Alt) && (e.PhysicalKey == PhysicalKey.L || e.Key == Key.L))
+            || (e.KeyModifiers == (KeyModifiers.Shift | KeyModifiers.Alt) && (e.PhysicalKey == PhysicalKey.F || e.Key == Key.F)))
+        {
+            FormatCurrent();
+            e.Handled = true;
+            return true;
+        }
+
         // Ctrl+/ (the slash key, or / on the number pad) toggles line comments.
         if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey is PhysicalKey.Slash or PhysicalKey.NumPadDivide || e.Key is Key.OemQuestion or Key.Divide))
         {
@@ -389,6 +400,52 @@ public sealed partial class QueryEditorView : UserControl
         else if (await clipboard.TryGetTextAsync() is { Length: > 0 } text)
         {
             multiSelection.Paste(text);
+        }
+    }
+
+    /// <summary>Formats the selection, or the whole console, as one undo step.</summary>
+    public void FormatCurrent()
+    {
+        if (DataContext is not QueryDocumentViewModel document)
+        {
+            return;
+        }
+
+        multiSelection.Clear();
+        var selected = Editor.SelectionLength > 0;
+        var (start, length) = selected ? (Editor.SelectionStart, Editor.SelectionLength) : (0, Editor.Document.TextLength);
+        var text = Editor.Document.GetText(start, length);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        var platform = document.Connection.Platform;
+        if (SqlFormatter.Format(text, platform, SqlGrammars.KeywordsFor(platform)) is not { } formatted)
+        {
+            document.Messages.Add(Core.Execution.ExecutionMessage.Warning(
+                "Not formatted: the SQL uses something the formatter cannot lay out safely (such as a mysql DELIMITER script), so it was left as it is."));
+            return;
+        }
+
+        // Keep the editor's line endings, and a selection's leading indentation and final line break.
+        var newLine = AvaloniaEdit.Document.TextUtilities.GetNewLineFromDocument(Editor.Document, Editor.TextArea.Caret.Line);
+        var leading = text[..(text.Length - text.TrimStart().Length)];
+        var trailing = text.EndsWith('\n') ? newLine : string.Empty;
+        formatted = leading + formatted.Replace("\n", newLine, StringComparison.Ordinal) + trailing;
+        if (formatted == text)
+        {
+            return;
+        }
+
+        Editor.Document.Replace(start, length, formatted);
+        if (selected)
+        {
+            Editor.Select(start, formatted.Length);
+        }
+        else
+        {
+            Editor.CaretOffset = Math.Min(Editor.CaretOffset, Editor.Document.TextLength);
         }
     }
 

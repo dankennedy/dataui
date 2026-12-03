@@ -12,6 +12,9 @@
         <Button x:Name="RunButton" Classes="toolbar" ToolTip.Tip="Execute the highlighted text, or the whole console (Alt+X)">
           <PathIcon Classes="glyph" Foreground="#2E9E4F" Data="{StaticResource IconRun}" />
         </Button>
+        <Button x:Name="FormatButton" Classes="toolbar" ToolTip.Tip="Format the highlighted text, or the whole console (Ctrl+Alt+L)">
+          <PathIcon Classes="glyph" Data="{StaticResource IconFormat}" />
+        </Button>
         <Button x:Name="ExportButton" Classes="toolbar" ToolTip.Tip="Export the highlighted text, or the whole console, to a file (Ctrl+E)">
           <PathIcon Classes="glyph" Data="{StaticResource IconExport}" />
         </Button>

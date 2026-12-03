@@ -35,6 +35,13 @@ public static class SqlGrammars
         return words.Contains(word.TrimStart('@'));
     }
 
+    /// <summary>The dialect's keywords, control words and constants (NULL), which the formatter writes in upper case.</summary>
+    public static IReadOnlySet<string> KeywordsFor(DatabasePlatformKind platform)
+    {
+        var dialect = Array.Find(Dialects, candidate => candidate.Scope == ScopeFor(platform))!;
+        return new HashSet<string>([.. dialect.Keywords, .. dialect.Control, .. dialect.Constants], StringComparer.OrdinalIgnoreCase);
+    }
+
     public static string ScopeFor(DatabasePlatformKind platform) => platform switch
     {
         DatabasePlatformKind.SqlServer => "source.sql.tsql",
