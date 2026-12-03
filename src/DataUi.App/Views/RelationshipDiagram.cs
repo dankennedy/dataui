@@ -88,7 +88,7 @@ public sealed class RelationshipDiagram : Control
 
         using (context.PushTransform(Matrix.CreateScale(zoom, zoom) * Matrix.CreateTranslation(pan)))
         {
-            Draw(context);
+            Draw(context, new Rect(ToDiagram(default), ToDiagram(new Point(Bounds.Width, Bounds.Height))));
         }
     }
 
@@ -276,21 +276,25 @@ public sealed class RelationshipDiagram : Control
             DiagramDocumentViewModel.ToggleSize,
             DiagramDocumentViewModel.ToggleSize);
 
-    private void Draw(DrawingContext context)
+    // Only what falls inside <paramref name="visible"/> is drawn, so large diagrams stay smooth;
+    // export passes no limit.
+    private void Draw(DrawingContext context, Rect? visible = null)
     {
         var palette = Palette();
         var nodes = diagram!.Nodes;
         var byTable = nodes.ToDictionary(node => node.Table);
+        bool Shown(Rect box) => visible is not { } area || area.Intersects(box);
         foreach (var edge in diagram.Edges)
         {
             if (diagram.Graph!.Find(edge.FromSchema, edge.FromTable) is { } from && byTable.TryGetValue(from, out var fromNode)
-                && diagram.Graph.Find(edge.ToSchema, edge.ToTable) is { } to && byTable.TryGetValue(to, out var toNode))
+                && diagram.Graph.Find(edge.ToSchema, edge.ToTable) is { } to && byTable.TryGetValue(to, out var toNode)
+                && Shown(new Rect(diagram.PositionOf(from), fromNode.Size).Union(new Rect(diagram.PositionOf(to), toNode.Size)).Inflate(CurveReach)))
             {
                 DrawEdge(context, edge, fromNode, toNode, palette);
             }
         }
 
-        foreach (var node in nodes)
+        foreach (var node in nodes.Where(node => Shown(new Rect(diagram.PositionOf(node.Table), node.Size))))
         {
             DrawNode(context, node, palette);
         }

@@ -51,8 +51,14 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
 
     private readonly AppServices services;
     private readonly IDialogService dialogs;
+    /// <summary>The first entry in the table search: shows every table and every relationship between them.</summary>
+    public const string AllTables = "(All tables)";
+
     private readonly Dictionary<SchemaObject, Point> positions = [];
     private RelationshipGraph? graph;
+
+    // Built boxes, kept until what they show changes; moving a table does not change them.
+    private IReadOnlyList<DiagramNode>? nodes;
 
     public DiagramDocumentViewModel(AppServices services, IDialogService dialogs, ConnectionProfile connection, string database, string? startTable = null)
     {
@@ -100,13 +106,22 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
 
     public Point PositionOf(SchemaObject table) => positions.GetValueOrDefault(table);
 
-    public IReadOnlyList<DiagramNode> Nodes => graph is null ? [] : [.. graph.Tables.Select(Build)];
+    public IReadOnlyList<DiagramNode> Nodes => graph is null ? [] : nodes ??= [.. graph.Tables.Select(Build)];
 
     public IReadOnlyList<SchemaRelationship> Edges => graph?.Edges ?? [];
 
     /// <summary>Adds a table by its search name ("schema.name"); false if no table has that name.</summary>
     public bool AddTable(string? name)
     {
+        if (graph is not null && string.Equals(name?.Trim(), AllTables, StringComparison.Ordinal))
+        {
+            graph.AddAllTables();
+            nodes = null;
+            AutoArrange();
+            StatusText = $"Showing {graph.Tables.Count} tables and {graph.Edges.Count} relationships.";
+            return true;
+        }
+
         if (graph is null || string.IsNullOrWhiteSpace(name) || Resolve(name.Trim()) is not { } table)
         {
             return false;
@@ -114,6 +129,7 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
 
         var before = graph.Tables.ToHashSet();
         graph.Add(table);
+        nodes = null;
         if (!before.Contains(table))
         {
             var right = positions.Count == 0 ? 0 : positions.Max(pair => pair.Value.X + Size(pair.Key).Width) + PlacementGap * 2;
@@ -209,11 +225,16 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
         }
     }
 
-    partial void OnSelectedDisplayChanged(DiagramDisplayOption value) => Changed?.Invoke(this, EventArgs.Empty);
+    partial void OnSelectedDisplayChanged(DiagramDisplayOption value)
+    {
+        nodes = null;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     partial void OnShowInferredChanged(bool value)
     {
         graph?.SetIncludeInferred(value);
+        nodes = null;
         Forget();
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -226,10 +247,6 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
         var rows = new List<DiagramRow>();
         if (Mode != DiagramDisplayMode.TableNames)
         {
-            var foreignKeyColumns = graph.Edges.Concat(toggles.SelectMany(graph.RelationshipsOf))
-                .Where(relationship => graph.Find(relationship.FromSchema, relationship.FromTable) == table)
-                .SelectMany(relationship => relationship.FromColumns)
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var top = HeaderHeight;
             foreach (var column in table.Columns)
             {
@@ -239,7 +256,7 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
                     Mode == DiagramDisplayMode.ColumnNamesAndTypes ? column.DataType : null,
                     column.Name,
                     column.IsPrimaryKey,
-                    foreignKeyColumns.Contains(column.Name),
+                    toggle is not null,
                     toggle,
                     top));
                 top += RowHeight;
@@ -277,6 +294,7 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
         {
             var schema = await Task.Run(() => services.Schema.GetSchemaAsync(Connection, Database, refresh: false, CancellationToken.None));
             graph = new RelationshipGraph(schema, ShowInferred);
+            TableNames.Add(AllTables);
             foreach (var table in graph.Candidates)
             {
                 TableNames.Add(NameOf(table));
@@ -316,6 +334,7 @@ public sealed partial class DiagramDocumentViewModel : DocumentViewModel
 
         var before = graph.Tables.ToHashSet();
         change();
+        nodes = null;
         Forget();
         var added = graph.Tables.Where(table => !before.Contains(table)).ToList();
         if (added.Count > 0)

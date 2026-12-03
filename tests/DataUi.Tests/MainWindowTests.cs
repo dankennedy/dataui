@@ -370,6 +370,12 @@ public sealed class MainWindowTests
         diagram.Nodes.Should().ContainSingle("collapsing removes the tables it added");
         diagram.AddTable("orders").Should().BeTrue();
         diagram.Nodes.Select(node => node.Table.Name).Should().Equal("customer", "orders");
+
+        diagram.TableNames[0].Should().Be(DiagramDocumentViewModel.AllTables);
+        diagram.AddTable(DiagramDocumentViewModel.AllTables).Should().BeTrue();
+        diagram.Nodes.Select(node => node.Table.Name).Should().BeEquivalentTo(["customer", "orders", "note"], "every table, but not the view");
+        diagram.Edges.Should().HaveCount(2);
+        diagram.StatusText.Should().Be("Showing 3 tables and 2 relationships.");
         window.Close();
     }
 

@@ -42,4 +42,18 @@ public sealed class LayeredLayoutTests
 
         positions.Select(position => position.X).Distinct().Should().HaveCount(3);
     }
+
+    [Fact]
+    public void A_large_schema_lays_out_quickly()
+    {
+        // 600 tables, each referencing up to two earlier ones: a sizeable real database.
+        var nodes = Enumerable.Range(0, 600).Select(id => new LayoutNode(id, 160, 120)).ToList();
+        var edges = Enumerable.Range(1, 599).SelectMany(id => new[] { (id, id / 2), (id, (id * 7) % id) }).ToList();
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        var positions = LayeredLayout.Arrange(nodes, edges);
+
+        positions.Should().HaveCount(600);
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
+    }
 }

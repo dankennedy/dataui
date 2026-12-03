@@ -72,6 +72,21 @@ public sealed class RelationshipGraph
         Recompute();
     }
 
+    /// <summary>Adds every table (not views), so every relationship between tables shows.</summary>
+    public void AddAllTables()
+    {
+        foreach (var table in Candidates.Where(item => item.Kind == SchemaObjectKind.Table))
+        {
+            hidden.Remove(table);
+            if (!roots.Contains(table))
+            {
+                roots.Add(table);
+            }
+        }
+
+        Recompute();
+    }
+
     /// <summary>
     /// Hides a table, and anything only it led to, until it is added again or a toggle that reaches
     /// it is expanded afresh.
