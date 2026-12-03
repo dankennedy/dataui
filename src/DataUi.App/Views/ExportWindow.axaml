@@ -1,0 +1,38 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DataUi.App.ViewModels"
+        x:Class="DataUi.App.Views.ExportWindow"
+        Icon="/Assets/Icon/dataui.ico"
+        x:DataType="vm:ExportDialogViewModel"
+        Title="Export query results"
+        Width="620" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <StackPanel Margin="16" Spacing="10">
+    <TextBlock Text="Runs the query and writes every row (no row limit) to the file." Opacity="0.7" />
+    <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+      <TextBlock Grid.Row="0" Text="Format" VerticalAlignment="Center" />
+      <ComboBox x:Name="FormatPicker" Grid.Row="0" Grid.Column="1" MinWidth="240"
+                ItemsSource="{x:Static vm:ExportFormatOption.All}" SelectedItem="{Binding SelectedFormat, Mode=TwoWay}">
+        <ComboBox.ItemTemplate>
+          <DataTemplate DataType="vm:ExportFormatOption">
+            <TextBlock Text="{Binding Label}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <CheckBox Grid.Row="1" Grid.Column="1" Content="Include column headers"
+                IsChecked="{Binding IncludeHeaders}" IsEnabled="{Binding IsDelimited}" />
+      <CheckBox Grid.Row="2" Grid.Column="1" Content="Quote every value (otherwise only where required)"
+                IsChecked="{Binding QuoteAll}" IsEnabled="{Binding IsDelimited}" />
+      <TextBlock Grid.Row="3" Text="Save to" VerticalAlignment="Center" />
+      <Grid Grid.Row="3" Grid.Column="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <TextBox x:Name="PathBox" Text="{Binding FilePath}" />
+        <Button Grid.Column="1" Content="Browse…" Command="{Binding BrowseCommand}" />
+      </Grid>
+    </Grid>
+    <TextBlock Text="{Binding Error}" Foreground="#C42B1C" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+      <Button x:Name="CancelButton" Content="Cancel" IsCancel="True" />
+      <Button x:Name="ExportButton" Classes="accent" Content="Export" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

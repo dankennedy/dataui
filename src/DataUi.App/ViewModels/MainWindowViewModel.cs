@@ -117,6 +117,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         if (document is QueryDocumentViewModel console)
         {
             console.SchemaChanged -= OnSchemaChanged;
+            console.ExportRequested -= OnExportRequested;
         }
 
         Documents.Remove(document);
@@ -226,10 +227,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void AddDocument(QueryDocumentViewModel document)
     {
         document.SchemaChanged += OnSchemaChanged;
+        document.ExportRequested += OnExportRequested;
         Documents.Add(document);
     }
 
     private void OnSchemaChanged(object? sender, SchemaChangedEventArgs e) => _ = RefreshAfterSchemaChangeAsync(e);
+
+    private void OnExportRequested(object? sender, string sql) => _ = ExportAsync((QueryDocumentViewModel)sender!, sql);
+
+    /// <summary>Asks how and where to export (Ctrl+E), then runs the export in the console.</summary>
+    internal async Task ExportAsync(QueryDocumentViewModel document, string sql)
+    {
+        var export = new ExportDialogViewModel(dialogs, document.SelectedDatabase ?? document.Connection.Name);
+        if (await dialogs.ShowExportAsync(export))
+        {
+            await document.RunExportAsync(sql, export.FilePath, export.Options);
+        }
+    }
 
     /// <summary>
     /// Brings the cache and explorer up to date after a console's DDL. Databases never introspected

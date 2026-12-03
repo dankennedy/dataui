@@ -94,6 +94,13 @@ public sealed class ConnectionEditorTests
             return Task.CompletedTask;
         }
 
+        public Func<ExportDialogViewModel, bool> ShowExport { get; set; } = _ => false;
+
+        public Task<bool> ShowExportAsync(ExportDialogViewModel options) => Task.FromResult(ShowExport(options));
+
+        public Task<string?> PickSavePathAsync(string title, string suggestedFileName, string typeName, string extension) =>
+            Task.FromResult<string?>(null);
+
         public Task CopyTextAsync(string text)
         {
             Clipboard.Add(text);

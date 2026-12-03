@@ -91,4 +91,22 @@ public sealed class SqlServerLongRunningTests(SqlServerFixture fixture) : IClass
         stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1), "the server stops the batch rather than the client waiting for it");
         (await session.ExecuteAsync("SELECT 1", ExecutionOptions.Default, _ => { }, CancellationToken.None)).Status.Should().Be(ExecutionStatus.Succeeded);
     }
+
+    [Fact]
+    public async Task Export_writes_every_row_through_the_synchronous_path()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+        var path = Path.Combine(Path.GetTempPath(), "dataui-tests", $"{Guid.NewGuid():N}.csv");
+
+        var result = await session.ExportAsync(
+            "SELECT order_id, note FROM dbo.orders ORDER BY order_id", path, new DataUi.Core.Export.ExportOptions(DataUi.Core.Export.ExportFormat.Csv), _ => { }, CancellationToken.None);
+
+        result.Status.Should().Be(ExecutionStatus.Succeeded, result.ErrorMessage);
+        var lines = await File.ReadAllLinesAsync(path);
+        lines[0].Should().Be("order_id,note");
+        lines.Should().HaveCount((int)result.RowsFetched + 1);
+        result.RowsFetched.Should().BeGreaterThan(ExecutionOptions.DefaultRowLimit);
+        File.Delete(path);
+    }
 }

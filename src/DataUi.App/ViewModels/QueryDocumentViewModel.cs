@@ -91,7 +91,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     public partial OutputTabViewModel? SelectedOutputTab { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand), nameof(ExportCommand))]
     public partial bool IsExecuting { get; private set; }
 
     /// <summary>Whether the syntax help panel is open beside the editor (F1).</summary>
@@ -239,6 +239,64 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     }
 
     private bool CanExecute(string? sql) => !IsExecuting;
+
+    /// <summary>Rows written by the running export, then its total; shown beside the progress bar.</summary>
+    [ObservableProperty]
+    public partial string? ExportStatus { get; private set; }
+
+    /// <summary>Raised by Ctrl+E with the SQL to export; the main window asks where and how.</summary>
+    public event EventHandler<string>? ExportRequested;
+
+    [RelayCommand(CanExecute = nameof(CanExecute))]
+    private void Export(string? sql)
+    {
+        if (!string.IsNullOrWhiteSpace(sql))
+        {
+            ExportRequested?.Invoke(this, sql);
+        }
+    }
+
+    /// <summary>Runs <paramref name="sql"/> and writes every row to <paramref name="path"/>, with no row limit.</summary>
+    public async Task RunExportAsync(string sql, string path, Core.Export.ExportOptions options)
+    {
+        using var cancellation = new CancellationTokenSource();
+        executionCancellation = cancellation;
+        IsExecuting = true;
+        SelectedOutputTab = Messages;
+
+        // The reader thread counts rows; the UI shows the latest count a few times a second.
+        long written = 0;
+        ExportStatus = "Exporting…";
+        var progressTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (_, _) =>
+            ExportStatus = $"Exported {Interlocked.Read(ref written):N0} rows…");
+        progressTimer.Start();
+        try
+        {
+            session ??= new DatabaseSession(Connection, SelectedDatabase, services.Connections, services.Store);
+            Messages.Add(ExecutionMessage.Info($"{Connection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> export {Summarise(sql)}"));
+            var currentSession = session;
+            var result = await Task.Run(
+                () => currentSession.ExportAsync(
+                    sql, path, options, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), cancellation.Token,
+                    rows => Interlocked.Exchange(ref written, rows)),
+                CancellationToken.None);
+            progressTimer.Stop();
+            ExportStatus = result.Status == ExecutionStatus.Succeeded
+                ? $"Exported {result.RowsFetched:N0} rows"
+                : $"Export {result.Status.ToString().ToLowerInvariant()} after {result.RowsFetched:N0} rows";
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Messages.Add(result.Status == ExecutionStatus.Succeeded
+                ? ExecutionMessage.Info($"Exported {result.RowsFetched:N0} rows in {result.Duration.TotalMilliseconds:N0} ms.")
+                : ExecutionMessage.Info($"Export {result.Status} in {result.Duration.TotalMilliseconds:N0} ms after {result.RowsFetched:N0} rows."));
+            SyncDatabase(result.DatabaseAfter);
+        }
+        finally
+        {
+            progressTimer.Stop();
+            executionCancellation = null;
+            IsExecuting = false;
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(IsExecuting))]
     private void Cancel()
