@@ -235,6 +235,12 @@ public sealed class MainWindowTests
         document.HelpTopic.Url.Should().Be(new Uri("https://sqlite.org/lang_aggfunc.html#group_concat"));
         SaveFrame(window, "main-window-syntax-help.png");
 
+        editor.Text = "create table widget (id int)";
+        editor.Select(0, "create table ".Length); // The caret ends on "widget", which has no page.
+        await WaitUntil(() => document.HelpTopic.Title == "CREATE TABLE");
+        document.HelpTopic.Url.Should().Be(new Uri("https://sqlite.org/lang_createtable.html"));
+        editor.SelectionLength = 0;
+
         window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.None);
         Dispatcher.UIThread.RunJobs();
         document.IsHelpOpen.Should().BeFalse();

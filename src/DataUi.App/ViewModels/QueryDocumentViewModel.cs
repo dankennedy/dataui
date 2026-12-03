@@ -109,10 +109,22 @@ public sealed partial class QueryDocumentViewModel : ObservableObject, IAsyncDis
     /// </summary>
     public void ShowHelpAt(string text, int caret)
     {
-        var context = new HelpContext(session?.ServerVersion, PlatformIcon.IsAzureSql(Connection.Host));
         var platform = Connection.Platform;
-        if (SyntaxHelp.For(platform).Find(text, caret, context, word => SqlGrammars.IsKnownWord(platform, word)) is { } topic
-            && topic.Url != HelpTopic?.Url)
+        Show(SyntaxHelp.For(platform).Find(text, caret, HelpContext, word => SqlGrammars.IsKnownWord(platform, word)));
+    }
+
+    /// <summary>Points the help at a selected phrase rather than the word at the caret.</summary>
+    public void ShowHelpForSelection(string selection)
+    {
+        var platform = Connection.Platform;
+        Show(SyntaxHelp.For(platform).FindSelection(selection, HelpContext, word => SqlGrammars.IsKnownWord(platform, word)));
+    }
+
+    private HelpContext HelpContext => new(session?.ServerVersion, PlatformIcon.IsAzureSql(Connection.Host));
+
+    private void Show(HelpTopic? topic)
+    {
+        if (topic is not null && topic.Url != HelpTopic?.Url)
         {
             HelpTopic = topic;
         }

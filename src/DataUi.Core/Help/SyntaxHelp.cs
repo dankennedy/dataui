@@ -97,6 +97,39 @@ public sealed partial class SyntaxHelp
             : null;
     }
 
+    /// <summary>
+    /// The page for a selected phrase: the phrase itself if indexed ("CREATE TABLE"), else the
+    /// longest indexed phrase starting at its first word ("SET IDENTITY_INSERT dbo.t ON" finds SET
+    /// IDENTITY INSERT), else a site search for the phrase when every word in it is the dialect's
+    /// own, so a selection holding names is never sent.
+    /// </summary>
+    public HelpTopic? FindSelection(string selection, HelpContext context, Func<string, bool>? isKnownWord = null)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        var phrase = Normalise(selection.Trim());
+        if (phrase.Length == 0)
+        {
+            return null;
+        }
+
+        if (topics.TryGetValue(phrase, out var path))
+        {
+            return new HelpTopic(phrase, PageUrl(path, context));
+        }
+
+        var trimmed = selection.TrimStart();
+        if (Find(trimmed, 0, context) is { } found)
+        {
+            return found;
+        }
+
+        var words = WordPattern().Matches(trimmed).Select(match => match.Value).ToList();
+        var allKnown = words.Count > 0 && isKnownWord is not null && words.All(isKnownWord);
+        return allKnown && SearchUrl(string.Join(' ', words), context) is { } search
+            ? new HelpTopic(phrase, search, IsSearch: true)
+            : null;
+    }
+
     /// <summary>Upper case, with underscores and hyphens as spaces, as the indexes store their keys.</summary>
     public static string Normalise(string text)
     {
