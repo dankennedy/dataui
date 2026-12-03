@@ -6,6 +6,38 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-03 (later): Diagram, export, editing keys, restore, DDL, formatter
+
+- **Merged to main** on the owner's instruction:
+  - the relationship diagram, with "(All tables)" and dragging;
+  - Ctrl+E export, Ctrl+R, Ctrl+D (copy, cut and paste across occurrences) and Ctrl+/;
+  - Restore database…, with in-app install help;
+  - Generate DDL;
+  - the SQL formatter.
+- **Owner decisions:**
+  - Diagram: inferred relationships are dashed; Save image suggests `<database>.<timestamp>.png`
+    and copies the path; "(All tables)" shows tables only.
+  - Restore: into a new database only. PostgreSQL dumps are mostly plain SQL. Install instructions
+    must be in the client.
+  - Import and transfer are deferred.
+- **Rejected dependencies:**
+  - MSAGL (`AutomaticGraphLayout`): no licence metadata and an unverified owner, so we wrote our
+    own layered layout.
+  - DacFx embedded: Microsoft licence plus a telemetry dependency; we run SqlPackage instead.
+  - SQL formatters: ScriptDom (T-SQL only, drops comments) and Poor Man's (AGPL); we wrote our own
+    tokenizer and layout with a token-equality safety check.
+- **Findings:**
+  - SqlPackage response files use `@file`, not `/@:file` as its help suggests.
+  - `pg_get_constraintdef` drops the schema of a referenced table on the search path.
+  - PostgreSQL 18 stores NOT NULL constraints separately (contype `n`), so they are skipped.
+  - SQL Server definitions join with `Environment.NewLine`.
+- **Tests:** 152 app tests and 34 integration tests. The PostgreSQL and MySQL restore tests skip
+  without their clients. DDL round trips on all three servers produce identical scripts.
+- **Next:**
+  - The Azure SQL database list.
+  - Phase 2 statement splitting.
+  - Run the PostgreSQL and MySQL restore tests once the clients are installed.
+
 ## 2026-12-03: Editor features, cancel fixes, history, completion, F1 help
 
 - **Merged to main** on the owner's instruction:

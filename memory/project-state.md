@@ -40,11 +40,32 @@ dates.
   - Every run is recorded in the query history when it starts and updated when it ends; history
     older than six months is trimmed at startup. Ctrl+H searches it (same dialect only) and
     inserts the chosen SQL at the caret.
+  - Editing:
+    - Ctrl+R find and replace.
+    - Ctrl+D selects the next occurrence and edits them all; copy, cut and paste work across
+      them. It matches whole words only when Ctrl+D picked the word itself.
+    - Ctrl+/ toggles `--` comments.
+    - Ctrl+Alt+L or Shift+Alt+F formats SQL. The formatter is our own, dialect-aware, and checks
+      every token is kept, so it never changes more than whitespace and keyword case.
+  - Ctrl+E exports the query to CSV (default), tab-delimited or JSON Lines. There is no row limit:
+    rows stream straight to the file, with a live row count.
+  - Keys and foreign keys are introspected and cached on all four platforms (cache upgraded on
+    2026-12-03), and table-valued functions are their own kind.
+  - Relationship diagram tab (decision 0018):
+    - expand foreign keys both ways, with inferred relationships drawn dashed;
+    - "(All tables)"; three display modes;
+    - our own layered auto arrange; dragging, pan and zoom;
+    - copy or save as PNG.
+  - Generate DDL on a table opens the SQL that creates it, with its constraints and indexes.
+  - Restore database… on a connection restores into a new database with the vendor's tool:
+    SqlPackage, psql, pg_restore or mysql. Credentials never go on the command line, and the
+    dialog shows install instructions taken from `docs/restoring-databases.md`.
   - Results are stored by column, unboxed (decision 0015): 444 bytes per row for 100k x 20 mixed
     columns, down from 952.
   - The results grid is a custom drawn control (decision 0016): selection, keyboard, copy as TSV,
     column resize and auto-fit. Paging 100k rows: median 5.4 ms, p95 12.6 ms.
-- **Verified:** 101 unit/SQLite/headless UI tests; 24 integration tests against SQL Server 2022,
+- **Verified:** 152 unit/SQLite/headless UI tests; 34 integration tests (2 skip without the psql and
+  mysql clients) against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
   2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
 - **Not yet verified:** the custom grid in a real window (only headless); Option+X on macOS; startup
@@ -54,12 +75,16 @@ dates.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
     run alone.
   - A result that hits the limit still drains its remaining rows.
-- **Grid gaps:** no column reorder, sort, filter, value viewer, export, or screen-reader support.
+- **Grid gaps:** no column reorder, sort, filter, value viewer, export from the grid (exports run
+  the query with Ctrl+E), or screen-reader support.
+- **Restore not yet run for real on PostgreSQL or MySQL:** their clients are not installed on the
+  development machine. Plans are unit-tested, and the integration tests run once the clients are
+  installed. SQL Server bacpac restore is tested end to end.
 
 ## Branches
 
-- `main`: everything to date, including completion, F1 help, history search and the cancel fixes
-  (merged 2026-12-03). No open feature branches.
+- `main`: everything to date, through the formatter and restore help (merged 2026-12-03). No open
+  feature branches.
 
 ## Next
 
@@ -67,6 +92,7 @@ dates.
    explorer now shows a warning node if opening `master` fails. If it does, find how DataGrip lists
    databases with the same account.
 2. Phase 2: statement splitter, run statement under caret, one command per statement.
+3. Deferred by the owner (2026-12-03): importing or transferring data between databases.
 
 ## Environment notes
 
