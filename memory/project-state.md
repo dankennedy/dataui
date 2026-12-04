@@ -110,18 +110,15 @@ dates.
 
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
   `v0.1.1`).
-- Stacked, unmerged, awaiting the owner, in merge order:
-  1. `feat/explorer-kind-folders`: explorer folders by kind.
-  2. `feat/explorer-filter`: the explorer filter (on 1).
-  3. `feat/execution-plans`: plans, checks and the AI brief, plus decision 0020 (on 2).
-  4. `feat/plan-comparison`: comparing with a baseline plan, decision 0021 (on 3).
-
-  Merging `feat/plan-comparison` brings in all four.
+- Merged to `main` on 2026-12-04 at the owner's request (not pushed, not tagged): explorer folders
+  by kind, the explorer filter, execution plans (decision 0020) and plan comparison (decision 0021).
+- **Local install:** a Release build of `main` (`0.2.0-preview+b0087fc`) replaced the Start menu
+  install.
 
 ## Next
 
-1. Owner: try the four branches (folders, filter, plans, comparison) in a real window; merge when
-   happy.
+1. Owner: try folders, filter, plans and comparison in the installed build; then push and tag a
+   release if happy.
 2. Owner:
    - Check the `v0.1.1` release run on GitHub Actions.
    - Upgrade the laptop with `bash install.sh` from the new package.

@@ -37,7 +37,9 @@ Distil the session; never paste raw transcripts, connection details or real data
   - Copy comparison for AI.
   - SQL Server's `ActualRowsRead` now feeds rows removed by a predicate, which a real-container test
     needed.
-- **Next:** the owner tries the branches in a real window and merges; then phase 2 (statement under
+- **Merged to `main`** on the owner's instruction (not pushed). A Release build was installed over
+  the Start menu install.
+- **Next:** the owner checks the installed build; then phase 2 (statement under
   the caret) on top of `SqlStatements.Split`.
 
 ## 2026-12-03 (late evening): Laptop feedback, diagram zoom, v0.1.1
