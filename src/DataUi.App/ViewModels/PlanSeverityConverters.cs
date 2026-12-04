@@ -19,5 +19,13 @@ public static class PlanSeverityConverters
 
     public static readonly IValueConverter DimWhen = new FuncValueConverter<bool, double>(dim => dim ? 0.75 : 1);
 
+    // Similar and not comparable keep a neutral grey that reads in light and dark themes.
+    public static readonly IValueConverter VerdictBrush = new FuncValueConverter<PlanVerdict, IBrush>(verdict => verdict switch
+    {
+        PlanVerdict.Better => new SolidColorBrush(Color.Parse("#2E9E4F")),
+        PlanVerdict.Worse => new SolidColorBrush(Color.Parse("#C62828")),
+        _ => new SolidColorBrush(Color.Parse("#808080")),
+    });
+
     public static readonly IValueConverter ShareToWidth = new FuncValueConverter<double, double>(share => Math.Clamp(share, 0, 1) * CostColumnWidth);
 }

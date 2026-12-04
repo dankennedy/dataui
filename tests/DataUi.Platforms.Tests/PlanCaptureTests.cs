@@ -56,6 +56,28 @@ public sealed class SqlServerPlanTests(SqlServerFixture fixture) : IClassFixture
     }
 }
 
+public sealed class SqlServerPlanComparisonTests(SqlServerFixture fixture) : IClassFixture<SqlServerFixture>
+{
+    [Fact]
+    public async Task Making_a_predicate_sargable_compares_as_fewer_pages_and_a_seek()
+    {
+        Assert.SkipWhen(fixture.UnavailableReason is not null, fixture.UnavailableReason ?? string.Empty);
+        await using var session = fixture.NewSession("sales");
+        var messages = new List<ExecutionMessage>();
+
+        var before = (await session.ExplainAsync("SELECT note FROM dbo.orders WHERE order_id + 0 = 500", PlanMode.Actual, null, messages.Add, CancellationToken.None)).Plan!;
+        var after = (await session.ExplainAsync("SELECT note FROM dbo.orders WHERE order_id = 500", PlanMode.Actual, null, messages.Add, CancellationToken.None)).Plan!;
+
+        var comparison = PlanComparison.Compare(before, PlanAnalyzer.Analyse(before), after, PlanAnalyzer.Analyse(after));
+
+        var pages = comparison.Metrics.Single(metric => metric.Name == "Pages read");
+        pages.Verdict.Should().Be(PlanVerdict.Better, "a seek reads a few pages where the scan read them all");
+        comparison.Metrics.Single(metric => metric.Name == "Rows read").Verdict.Should().Be(PlanVerdict.Better);
+        comparison.Tables.Single().Verdict.Should().Be(PlanVerdict.Better);
+        comparison.Tables.Single().After.Should().StartWith("Seek");
+    }
+}
+
 public sealed class PostgreSqlPlanTests(PostgreSqlFixture fixture) : IClassFixture<PostgreSqlFixture>
 {
     [Fact]

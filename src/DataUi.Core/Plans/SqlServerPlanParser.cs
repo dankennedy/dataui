@@ -126,6 +126,11 @@ public static class SqlServerPlanParser
         var elapsed = threads.Select(thread => Number(thread, "ActualElapsedms")).OfType<double>().ToList();
         var reads = threads.Select(thread => Number(thread, "ActualLogicalReads")).OfType<double>().ToList();
 
+        // ActualRowsRead (SQL Server 2016 SP1 and later) counts rows a scan or seek read before its
+        // residual predicate, so the difference is what the predicate threw away.
+        var rowsRead = threads.Select(thread => Number(thread, "ActualRowsRead")).OfType<double>().ToList();
+        double? removed = rowsRead.Count > 0 && actualRows is { } produced ? Math.Max(0, rowsRead.Sum() - produced) : null;
+
         var rebinds = Number(relOp, "EstimateRebinds");
         var rewinds = Number(relOp, "EstimateRewinds");
 
@@ -143,6 +148,7 @@ public static class SqlServerPlanParser
             EstimatedExecutions = rebinds is null && rewinds is null ? null : (rebinds ?? 0) + (rewinds ?? 0) + 1,
             EstimatedCost = Number(relOp, "EstimatedTotalSubtreeCost"),
             ActualRows = actualRows,
+            RowsRemovedByFilter = removed,
             ActualExecutions = actualExecutions,
             ActualTimeMs = elapsed.Count > 0 ? elapsed.Max() : null,
         };

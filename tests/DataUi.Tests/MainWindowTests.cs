@@ -126,6 +126,47 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task A_plan_set_as_baseline_in_one_console_is_compared_with_a_later_plan_from_another()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var dialogs = new FakeDialogService();
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        const string sql = "SELECT total FROM orders WHERE customer_id = 1";
+
+        viewModel.OpenConsoleCommand.Execute(null);
+        var first = viewModel.SelectedConsole!;
+        await first.DatabasesLoaded;
+        await first.ExplainEstimatedCommand.ExecuteAsync(sql);
+        var baseline = first.OutputTabs.OfType<PlanTabViewModel>().Single();
+        baseline.ToggleBaselineCommand.Execute(null);
+        (baseline.IsBaseline, baseline.BaselineButtonText, baseline.HasComparison).Should().Be((true, "Clear baseline", false));
+
+        viewModel.OpenConsoleCommand.Execute(null);
+        var second = viewModel.SelectedConsole!;
+        await second.DatabasesLoaded;
+        await second.ExecuteCommand.ExecuteAsync("CREATE INDEX ix_orders_customer ON orders (customer_id)");
+        await second.ExplainEstimatedCommand.ExecuteAsync(sql);
+        Dispatcher.UIThread.RunJobs();
+
+        var candidate = second.OutputTabs.OfType<PlanTabViewModel>().Single();
+        candidate.HasComparison.Should().BeTrue();
+        candidate.Comparison!.Verdict.Should().Be(PlanVerdict.Better);
+        candidate.Comparison.Headline.Should().StartWith("Better: orders: Scan").And.Contain("Seek (ix_orders_customer)");
+        candidate.BaselineLabel.Should().StartWith("console_1 [Sample] at ").And.EndWith(sql);
+        SaveFrame(window, "main-window-plan-comparison.png");
+
+        await candidate.CopyComparisonForAiCommand.ExecuteAsync(null);
+        dialogs.Clipboard.OfType<string>().Last().Should().StartWith("# Query plan comparison")
+            .And.Contain("## Baseline: console_1 [Sample]")
+            .And.Contain("## This plan: console_2 [Sample]");
+
+        baseline.ToggleBaselineCommand.Execute(null);
+        (baseline.IsBaseline, candidate.HasComparison).Should().Be((false, false));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_console_opens_only_on_a_connection_and_offers_no_connection_choice()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);

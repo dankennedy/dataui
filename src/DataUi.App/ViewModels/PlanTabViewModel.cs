@@ -18,6 +18,20 @@ public sealed record PlanFindingViewModel(PlanFinding Finding, string Location)
     public string Detail => Finding.Detail;
 }
 
+/// <summary>A figure in the comparison with the baseline.</summary>
+public sealed record PlanMetricViewModel(MetricChange Metric)
+{
+    public string Name => Metric.Name;
+
+    public string Before => PlanComparison.Format(Metric.Before);
+
+    public string After => PlanComparison.Format(Metric.After);
+
+    public string Change => PlanReport.ChangeText(Metric);
+
+    public PlanVerdict Verdict => Metric.Verdict;
+}
+
 /// <summary>One line of the operator table: a statement heading or an operator, indented by depth.</summary>
 public sealed class PlanRowViewModel
 {
@@ -125,16 +139,24 @@ public sealed partial class PlanTabViewModel : OutputTabViewModel
 {
     private readonly IDialogService dialogs;
     private readonly PlanSource source;
+    private readonly PlanBaseline baseline;
+    private readonly PlanSnapshot snapshot;
 
+    /// <param name="label">Says where and when the plan was captured, for comparisons ("console_1 [Sample] at 10:42: SELECT …").</param>
     public PlanTabViewModel(
-        ExecutionPlan plan, IReadOnlyList<PlanFinding> findings, IReadOnlyList<PlanTableContext> tables, PlanSource source, IDialogService dialogs)
+        ExecutionPlan plan, IReadOnlyList<PlanFinding> findings, IReadOnlyList<PlanTableContext> tables, PlanSource source,
+        IDialogService dialogs, PlanBaseline baseline, string label)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(findings);
+        ArgumentNullException.ThrowIfNull(baseline);
         Plan = plan;
         Tables = tables;
         this.source = source;
         this.dialogs = dialogs;
+        this.baseline = baseline;
+        snapshot = new PlanSnapshot(plan, findings, tables, source, label);
+        Label = label;
         Header = plan.Mode == PlanMode.Actual ? "Actual plan" : "Estimated plan";
 
         var rows = new List<PlanRowViewModel>();
@@ -155,6 +177,83 @@ public sealed partial class PlanTabViewModel : OutputTabViewModel
             var count => $"{count} findings.",
         };
         SelectedRow = rows.FirstOrDefault(row => !row.IsStatement);
+        baseline.Changed += OnBaselineChanged;
+        UpdateComparison();
+    }
+
+    public string Label { get; }
+
+    /// <summary>True when this plan is the one others are compared with.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BaselineButtonText))]
+    public partial bool IsBaseline { get; private set; }
+
+    public string BaselineButtonText => IsBaseline ? "Clear baseline" : "Set as baseline";
+
+    /// <summary>This plan against the baseline; null when there is none or this is it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasComparison))]
+    public partial PlanComparison? Comparison { get; private set; }
+
+    public bool HasComparison => Comparison is not null;
+
+    [ObservableProperty]
+    public partial string? BaselineLabel { get; private set; }
+
+    [ObservableProperty]
+    public partial IReadOnlyList<PlanMetricViewModel> ComparisonMetrics { get; private set; } = [];
+
+    /// <summary>Resolved and new findings as lines ("Resolved: …", "New: …").</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> FindingChanges { get; private set; } = [];
+
+    /// <summary>Stops following the baseline; call when the tab is removed.</summary>
+    public void Detach() => baseline.Changed -= OnBaselineChanged;
+
+    private void OnBaselineChanged(object? sender, EventArgs e) => UpdateComparison();
+
+    private void UpdateComparison()
+    {
+        var current = baseline.Current;
+        IsBaseline = current == snapshot;
+        if (current is null || IsBaseline)
+        {
+            Comparison = null;
+            BaselineLabel = null;
+            ComparisonMetrics = [];
+            FindingChanges = [];
+            return;
+        }
+
+        var comparison = PlanComparison.Compare(current.Plan, current.Findings, Plan, RawFindings);
+        BaselineLabel = current.Label;
+        ComparisonMetrics = [.. comparison.Metrics
+            .Where(metric => metric.Before is not null || metric.After is not null)
+            .Select(metric => new PlanMetricViewModel(metric))];
+        FindingChanges = [
+            .. comparison.Notes,
+            .. comparison.Tables.Where(table => table.Before != table.After).Select(table => $"{table.Table}: {table.Before} → {table.After}"),
+            .. comparison.ResolvedFindings.Select(finding => $"Resolved: {finding.Title}"),
+            .. comparison.NewFindings.Select(finding => $"New: {finding.Title}"),
+        ];
+        Comparison = comparison;
+    }
+
+    [RelayCommand]
+    private void ToggleBaseline() => baseline.Set(IsBaseline ? null : snapshot);
+
+    [RelayCommand]
+    private async Task CopyComparisonForAiAsync()
+    {
+        if (baseline.Current is not { } current || Comparison is null)
+        {
+            return;
+        }
+
+        var report = PlanReport.BuildComparison(
+            Comparison, current.Label, current.Brief($"Baseline: {current.Label}"), Label, snapshot.Brief($"This plan: {Label}"));
+        await dialogs.CopyTextAsync(report);
+        Status = $"Copied the comparison for an AI assistant ({Size(report)}).";
     }
 
     public ExecutionPlan Plan { get; }

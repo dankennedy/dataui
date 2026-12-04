@@ -40,6 +40,10 @@
           <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Opacity="0.7" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="BaselineButton" Content="{Binding BaselineButtonText}" Command="{Binding ToggleBaselineCommand}"
+                  ToolTip.Tip="Keep this plan to compare later plans with, from any console" />
+          <Button Content="Copy comparison for AI" Command="{Binding CopyComparisonForAiCommand}" IsVisible="{Binding HasComparison}"
+                  ToolTip.Tip="Copy a Markdown brief with the comparison and both plans, asking whether the change helped" />
           <Button x:Name="CopyForAiButton" Content="Copy for AI" Command="{Binding CopyForAiCommand}"
                   ToolTip.Tip="Copy a Markdown brief (query, findings, tables with DDL and statistics, and the plan) to paste into an AI assistant" />
           <Button Content="Save for AI…" Command="{Binding SaveForAiCommand}"
@@ -49,6 +53,48 @@
           <Button Content="Copy plan" Command="{Binding CopyPlanCommand}" ToolTip.Tip="Copy the engine's raw plan" />
         </StackPanel>
       </Grid>
+    </Border>
+
+    <!-- Against the baseline: the verdict, the figures side by side, and what changed. -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding HasComparison}" Padding="8,4"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <StackPanel Spacing="4">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock x:Name="VerdictText" FontWeight="SemiBold" Text="{Binding Comparison.Headline, FallbackValue=''}"
+                     Foreground="{Binding Comparison.Verdict, Converter={x:Static vm:PlanSeverityConverters.VerdictBrush}, FallbackValue={x:Null}}" />
+          <TextBlock Opacity="0.7" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     Text="{Binding BaselineLabel, StringFormat='against {0}'}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="Auto,*">
+          <StackPanel>
+          <Grid ColumnDefinitions="140,90,90,60">
+            <TextBlock Grid.Column="1" Classes="heading" HorizontalAlignment="Right" Text="Baseline" />
+            <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="This plan" />
+            <TextBlock Grid.Column="3" Classes="heading" HorizontalAlignment="Right" Text="Change" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding ComparisonMetrics}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:PlanMetricViewModel">
+                <Grid ColumnDefinitions="140,90,90,60">
+                  <TextBlock FontSize="12" Text="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Classes="number" Text="{Binding Before}" />
+                  <TextBlock Grid.Column="2" Classes="number" Text="{Binding After}" />
+                  <TextBlock Grid.Column="3" Classes="number" Text="{Binding Change}"
+                             Foreground="{Binding Verdict, Converter={x:Static vm:PlanSeverityConverters.VerdictBrush}}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          </StackPanel>
+          <ItemsControl Grid.Column="1" Margin="24,0,0,0" ItemsSource="{Binding FindingChanges}" MaxHeight="120">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock FontSize="12" Text="{Binding}" TextWrapping="Wrap" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </StackPanel>
     </Border>
 
     <Grid RowDefinitions="Auto,Auto,*,4,Auto">

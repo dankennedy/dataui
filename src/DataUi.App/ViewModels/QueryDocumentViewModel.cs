@@ -310,7 +310,8 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
                 var findings = await Task.Run(() => PlanAnalyzer.Analyse(plan, statistics));
                 var platform = services.Platforms.Get(Connection.Platform).DisplayName;
                 var source = new PlanSource(platform, session.ServerVersion, session.Database, DateTimeOffset.Now);
-                var tab = new PlanTabViewModel(plan, findings, result.Tables, source, dialogs);
+                var planLabel = $"{Header} at {source.CapturedAt.ToLocalTime():HH:mm:ss}: {Summarise(sql, 80)}";
+                var tab = new PlanTabViewModel(plan, findings, result.Tables, source, dialogs, services.PlanBaseline, planLabel);
                 OutputTabs.Add(tab);
                 SelectedOutputTab = tab;
                 Messages.Add(ExecutionMessage.Info($"Plan captured in {result.Duration.TotalMilliseconds:N0} ms: {tab.Summary}"));
@@ -338,8 +339,9 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     {
         for (var index = OutputTabs.Count - 1; index >= 0; index--)
         {
-            if (OutputTabs[index] is PlanTabViewModel)
+            if (OutputTabs[index] is PlanTabViewModel plan)
             {
+                plan.Detach();
                 OutputTabs.RemoveAt(index);
             }
         }
@@ -431,6 +433,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     public override async ValueTask DisposeAsync()
     {
         executionCancellation?.Cancel();
+        RemovePlanTabs();
         if (session is not null)
         {
             await session.DisposeAsync();
@@ -537,9 +540,9 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
         }
     }
 
-    private static string Summarise(string sql)
+    private static string Summarise(string sql, int length = 200)
     {
         var singleLine = string.Join(' ', sql.Split((char[])['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return singleLine.Length <= 200 ? singleLine : string.Concat(singleLine.AsSpan(0, 200), "…");
+        return singleLine.Length <= length ? singleLine : string.Concat(singleLine.AsSpan(0, length), "…");
     }
 }

@@ -44,6 +44,9 @@ public static partial class PlanAnalyzer
     private const double SkewRatio = 10;
     private const double MinRowsForSkew = 1_000;
 
+    /// <summary>Ends the title of a finding that only says how much of the cost an operator takes.</summary>
+    public const string CostShareSuffix = " of the estimated cost";
+
     private const double ManyLookups = 100;
     private const double ManyRowsFiltered = 1_000;
 
@@ -110,7 +113,7 @@ public static partial class PlanAnalyzer
             {
                 findings.Add(new(
                     PlanFindingSeverity.Low,
-                    string.Create(CultureInfo.InvariantCulture, $"{Describe(node)} is {node.OwnCost / total * 100:0}% of the estimated cost"),
+                    string.Create(CultureInfo.InvariantCulture, $"{Describe(node)} is {node.OwnCost / total * 100:0}%{CostShareSuffix}"),
                     "The most expensive operator is where a better index or a rewrite pays off most.",
                     index,
                     node.Id));

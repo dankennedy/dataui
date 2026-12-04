@@ -133,8 +133,8 @@ public sealed class SqlServerPlanParserTests
                         <RelOp NodeId="1" PhysicalOp="Table Scan" LogicalOp="Table Scan" EstimateRows="1000" EstimatedTotalSubtreeCost="2.5" Parallel="1">
                           <OutputList />
                           <RunTimeInformation>
-                            <RunTimeCountersPerThread Thread="1" ActualRows="50000" ActualExecutions="1" ActualElapsedms="80" ActualLogicalReads="600" />
-                            <RunTimeCountersPerThread Thread="2" ActualRows="48000" ActualExecutions="1" ActualElapsedms="95" ActualLogicalReads="580" />
+                            <RunTimeCountersPerThread Thread="1" ActualRows="50000" ActualRowsRead="60000" ActualExecutions="1" ActualElapsedms="80" ActualLogicalReads="600" />
+                            <RunTimeCountersPerThread Thread="2" ActualRows="48000" ActualRowsRead="58000" ActualExecutions="1" ActualElapsedms="95" ActualLogicalReads="580" />
                           </RunTimeInformation>
                           <TableScan Ordered="0" ForcedIndex="0" Storage="RowStore">
                             <DefinedValues />
@@ -249,7 +249,7 @@ public sealed class SqlServerPlanParserTests
 
         var scan = sort.Children.Should().ContainSingle().Subject;
         (scan.Id, scan.Operator, scan.Access, scan.Table, scan.Index).Should().Be((1, "Table Scan", PlanAccess.Scan, "order_lines", null));
-        (scan.ActualRows, scan.ActualTimeMs).Should().Be((98000d, 95d));
+        (scan.ActualRows, scan.ActualTimeMs, scan.RowsRemovedByFilter).Should().Be((98000d, 95d, 20000d));
         scan.Properties.Should().Contain("ActualLogicalReads", "1180");
         plan.Tables.Should().Equal(("dbo", "order_lines"));
     }
