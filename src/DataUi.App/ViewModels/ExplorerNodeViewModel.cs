@@ -13,9 +13,14 @@ public enum ExplorerNodeKind
     Connection,
     Database,
     Schema,
+
+    /// <summary>A folder of one kind of object (Tables, Views, Procedures…) under a schema or database.</summary>
+    ObjectGroup,
     Table,
     View,
-    Routine,
+    Procedure,
+    Function,
+    TableFunction,
     Column,
     Message,
 }
@@ -71,7 +76,10 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
         ExplorerNodeKind.Schema => "IconSchema",
         ExplorerNodeKind.Table => "IconTable",
         ExplorerNodeKind.View => "IconView",
-        ExplorerNodeKind.Routine => "IconRoutine",
+        ExplorerNodeKind.ObjectGroup => "IconFolder",
+        ExplorerNodeKind.Procedure => "IconProcedure",
+        ExplorerNodeKind.Function => "IconFunction",
+        ExplorerNodeKind.TableFunction => "IconTableFunction",
         ExplorerNodeKind.Column => "IconColumn",
         _ => "IconInfo",
     };
@@ -237,7 +245,7 @@ public sealed class DatabaseNodeViewModel(string name, AppServices services, Exp
 
         if (!services.Platforms.Get(profile.Platform).HasSchemas)
         {
-            return ObjectNodes(schema.Objects, this);
+            return ObjectGroupNodeViewModel.For(schema.Objects, this);
         }
 
         return [.. schema.Objects
@@ -245,12 +253,6 @@ public sealed class DatabaseNodeViewModel(string name, AppServices services, Exp
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
             .Select(group => new SchemaNodeViewModel(group.Key, [.. group], this))];
     }
-
-    internal static IReadOnlyList<ExplorerNodeViewModel> ObjectNodes(IEnumerable<SchemaObject> objects, ExplorerNodeViewModel parent) =>
-        [.. objects
-            .OrderBy(item => item.Kind)
-            .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(item => new ObjectNodeViewModel(item, parent))];
 }
 
 /// <summary>Database refresh covers its schemas and objects, so those nodes delegate upwards.</summary>
@@ -268,7 +270,57 @@ public sealed class SchemaNodeViewModel : ExplorerNodeViewModel
     public override Task RefreshAsync() => Parent!.RefreshAsync();
 
     protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>
-        Task.FromResult(DatabaseNodeViewModel.ObjectNodes(objects, this));
+        Task.FromResult(ObjectGroupNodeViewModel.For(objects, this));
+}
+
+/// <summary>
+/// The objects of one kind under a schema (or a database without schemas), so procedures and
+/// functions can be browsed apart from tables. Empty kinds get no folder.
+/// </summary>
+public sealed class ObjectGroupNodeViewModel : ExplorerNodeViewModel
+{
+    private readonly IReadOnlyList<SchemaObject> objects;
+
+    private ObjectGroupNodeViewModel(SchemaObjectKind objectKind, IReadOnlyList<SchemaObject> objects, ExplorerNodeViewModel parent)
+        : base(ExplorerNodeKind.ObjectGroup, TitleOf(objectKind), parent, hasLazyChildren: true)
+    {
+        ObjectKind = objectKind;
+        this.objects = objects;
+        Badge = objects.Count.ToString(CultureInfo.CurrentCulture);
+    }
+
+    public SchemaObjectKind ObjectKind { get; }
+
+    public static IReadOnlyList<ExplorerNodeViewModel> For(IEnumerable<SchemaObject> objects, ExplorerNodeViewModel parent)
+    {
+        IReadOnlyList<ExplorerNodeViewModel> groups = [.. objects
+            .GroupBy(item => item.Kind)
+            .OrderBy(group => group.Key)
+            .Select(group => new ObjectGroupNodeViewModel(group.Key, [.. group.OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)], parent))];
+
+        // A lone folder would only cost a click.
+        if (groups is [var only])
+        {
+            only.IsExpanded = true;
+        }
+
+        return groups;
+    }
+
+    public override Task RefreshAsync() => Parent!.RefreshAsync();
+
+    protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExplorerNodeViewModel>>([.. objects.Select(item => new ObjectNodeViewModel(item, this))]);
+
+    private static string TitleOf(SchemaObjectKind kind) => kind switch
+    {
+        SchemaObjectKind.Table => "Tables",
+        SchemaObjectKind.View => "Views",
+        SchemaObjectKind.Procedure => "Procedures",
+        SchemaObjectKind.Function => "Functions",
+        SchemaObjectKind.TableFunction => "Table functions",
+        _ => kind.ToString(),
+    };
 }
 
 public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
@@ -279,7 +331,12 @@ public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
         : base(KindOf(schemaObject), schemaObject.Name, parent, hasLazyChildren: schemaObject.Columns.Count > 0)
     {
         this.schemaObject = schemaObject;
-        ToolTip = schemaObject.Kind.ToString();
+        ToolTip = schemaObject.Kind switch
+        {
+            SchemaObjectKind.Function => "Scalar function",
+            SchemaObjectKind.TableFunction => "Table-valued function",
+            var kind => kind.ToString(),
+        };
     }
 
     public SchemaObject SchemaObject => schemaObject;
@@ -297,7 +354,9 @@ public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
     {
         SchemaObjectKind.Table => ExplorerNodeKind.Table,
         SchemaObjectKind.View => ExplorerNodeKind.View,
-        _ => ExplorerNodeKind.Routine,
+        SchemaObjectKind.Procedure => ExplorerNodeKind.Procedure,
+        SchemaObjectKind.TableFunction => ExplorerNodeKind.TableFunction,
+        _ => ExplorerNodeKind.Function,
     };
 }
 

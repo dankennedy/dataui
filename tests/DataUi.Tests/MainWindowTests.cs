@@ -34,9 +34,12 @@ public sealed class MainWindowTests
         await WaitUntil(() => connection.Children is [DatabaseNodeViewModel]);
         var database = connection.Children[0];
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
+        await WaitUntil(() => Objects(database).Count == 3);
 
-        database.Children.Select(node => (node.Name, node.Kind)).Should().Equal(
+        database.Children.Select(node => (node.Name, node.Kind, node.Badge)).Should().Equal(
+            ("Tables", ExplorerNodeKind.ObjectGroup, "2"),
+            ("Views", ExplorerNodeKind.ObjectGroup, "1"));
+        Objects(database).Select(node => (node.Name, node.Kind)).Should().Equal(
             ("customer", ExplorerNodeKind.Table),
             ("orders", ExplorerNodeKind.Table),
             ("order_summary", ExplorerNodeKind.View));
@@ -100,9 +103,9 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
+        await WaitUntil(() => Objects(database).Count == 3);
 
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "order_summary");
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "order_summary");
         await viewModel.OpenDefinitionCommand.ExecuteAsync(null);
 
         var document = viewModel.SelectedConsole!;
@@ -120,8 +123,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
-        database.Children.Single(node => node.Name == "customer").IsExpanded = true;
+        await WaitUntil(() => Objects(database).Count == 3);
+        Objects(database).Single(node => node.Name == "customer").IsExpanded = true;
 
         viewModel.Explorer.SelectedNode = database;
         viewModel.OpenConsoleCommand.Execute(null);
@@ -129,8 +132,8 @@ public sealed class MainWindowTests
         await document.DatabasesLoaded;
         document.ExecuteCommand.Execute("CREATE TABLE widget (widget_id INTEGER PRIMARY KEY)");
 
-        await WaitUntil(() => database.Children.Any(node => node.Name == "widget"));
-        database.Children.Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
+        await WaitUntil(() => Objects(database).Any(node => node.Name == "widget"));
+        Objects(database).Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
         (await environment.Store.GetSchemaAsync(environment.SampleProfile.Id, "main"))!.Objects.Should().Contain(item => item.Name == "widget");
         await WaitUntil(() => viewModel.StatusText == "Refreshed Sample after a schema change.");
         window.Close();
@@ -309,8 +312,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Any(node => node.Name == "note"));
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "customer");
+        await WaitUntil(() => Objects(database).Any(node => node.Name == "note"));
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "customer");
 
         viewModel.OpenRelationshipsCommand.Execute(null);
         var diagram = viewModel.SelectedDocument.Should().BeOfType<DiagramDocumentViewModel>().Subject;
@@ -710,8 +713,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "orders");
+        await WaitUntil(() => Objects(database).Count == 3);
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "orders");
 
         viewModel.GenerateDdlCommand.CanExecute(null).Should().BeTrue();
         await viewModel.GenerateDdlCommand.ExecuteAsync(null);
@@ -896,6 +899,17 @@ public sealed class MainWindowTests
         connection.IsExpanded = true;
         await WaitUntil(() => connection.Children is [DatabaseNodeViewModel]);
         return connection.Children[0];
+    }
+
+    // Objects sit in per-kind folders under a database; expanding a folder loads it at once.
+    private static List<ExplorerNodeViewModel> Objects(ExplorerNodeViewModel database)
+    {
+        foreach (var group in database.Children.OfType<ObjectGroupNodeViewModel>().ToList())
+        {
+            group.IsExpanded = true;
+        }
+
+        return database.Children.OfType<ObjectGroupNodeViewModel>().SelectMany(group => group.Children).ToList();
     }
 
     private static async Task WaitUntil(Func<bool> condition)
