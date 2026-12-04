@@ -114,6 +114,16 @@ public sealed class MainWindowTests
         plan.Findings.Should().NotBeEmpty("SQLite sorts with a temporary B-tree, which the checks point out");
         SaveFrame(window, "main-window-plan.png");
 
+        // Dragging the splitter between operators and details must not squeeze either away, and the
+        // details fill the height they are given rather than sitting in the middle of it.
+        var planView = window.GetVisualDescendants().OfType<PlanView>().Single();
+        var grid = planView.FindControl<Grid>("PlanGrid")!;
+        (grid.RowDefinitions[2].MinHeight, grid.RowDefinitions[4].MinHeight).Should().Be((72, 48));
+        grid.RowDefinitions[4].Height = new GridLength(150);
+        window.UpdateLayout();
+        var details = planView.FindControl<SelectableTextBlock>("DetailsText")!.FindAncestorOfType<ScrollViewer>()!;
+        details.Bounds.Height.Should().BeApproximately(150, 1);
+
         await plan.CopyForAiCommand.ExecuteAsync(null);
 
         dialogs.Clipboard.OfType<string>().Last().Should().StartWith("# Query plan review")

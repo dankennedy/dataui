@@ -97,7 +97,16 @@
       </StackPanel>
     </Border>
 
-    <Grid RowDefinitions="Auto,Auto,*,4,Auto">
+    <!-- The splitter trades height between the operators and the details; each keeps a minimum
+         so neither can be dragged away to nothing. -->
+    <Grid x:Name="PlanGrid">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" MinHeight="72" />
+        <RowDefinition Height="4" />
+        <RowDefinition Height="110" MinHeight="48" />
+      </Grid.RowDefinitions>
       <!-- Findings: what the checks think matters, most severe first. -->
       <ListBox Grid.Row="0" x:Name="FindingsList" MaxHeight="160"
                IsVisible="{Binding HasFindings}"
@@ -159,7 +168,7 @@
       <GridSplitter Grid.Row="3" ResizeDirection="Rows" />
 
       <!-- Everything known about the selected operator: conditions, warnings, engine extras. -->
-      <ScrollViewer Grid.Row="4" MaxHeight="140" Padding="8,4">
+      <ScrollViewer Grid.Row="4" Padding="8,4">
         <SelectableTextBlock x:Name="DetailsText" Text="{Binding SelectedRow.Details, FallbackValue=''}" TextWrapping="Wrap"
                              FontFamily="{StaticResource CodeFontFamily}" FontSize="12" />
       </ScrollViewer>
