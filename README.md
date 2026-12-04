@@ -8,7 +8,8 @@ from source.
 
 - Connections in folders, with password, Microsoft Entra ID and Azure CLI sign-in; passwords in
   the operating system's secure store. Export and import connections between machines.
-- A database explorer with schemas, tables, views, routines and columns, cached locally.
+- A database explorer with schemas and folders for tables, views, procedures, functions and
+  table functions, cached locally, with a filter that searches the cache by name.
 - An editor with per-dialect highlighting, schema-aware completion, F1 help from each vendor's
   official documentation, find and replace, multi-occurrence editing (Ctrl+D), comment toggling
   and a SQL formatter.
@@ -17,6 +18,9 @@ from source.
 - Query history with search (Ctrl+H), export to CSV, tab-delimited or JSON Lines with no row
   limit (Ctrl+E), generated DDL for tables, and a relationship diagram with inferred
   relationships, auto arrange and image export.
+- Estimated (Ctrl+L) and actual (Ctrl+Shift+L) execution plans, with checks that point out
+  likely problems, and a Markdown brief (query, plan, DDL, statistics) to paste into an AI
+  assistant.
 - Restore a `.bacpac`, PostgreSQL dump or MySQL dump into a new database.
 
 ## Install
