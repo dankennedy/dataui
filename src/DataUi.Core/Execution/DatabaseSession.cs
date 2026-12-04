@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using DataUi.Core.Connections;
 using DataUi.Core.Export;
+using DataUi.Core.Plans;
 using DataUi.Core.Platforms;
 using DataUi.Core.Results;
 using DataUi.Core.Storage;
@@ -196,6 +197,110 @@ public sealed class DatabaseSession : IAsyncDisposable
 
     /// <summary>Handles one result: reads its rows and returns how many.</summary>
     private delegate Task<long> ResultConsumer(DbDataReader reader, int index, bool synchronous, Action<ExecutionMessage> report, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Captures the plan of <paramref name="sql"/> on this session (so its temp tables and options
+    /// apply), then reads statistics and DDL for the tables the plan reads. Tables are matched
+    /// against <paramref name="schema"/> when given. Not recorded in query history.
+    /// </summary>
+    public async Task<PlanCaptureResult> ExplainAsync(
+        string sql, PlanMode mode, DataUi.Core.Schema.DatabaseSchema? schema, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(onMessage);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var open = await EnsureOpenAsync(onMessage, cancellationToken).ConfigureAwait(false);
+            ExecutionPlan plan;
+            string? firstError = null;
+            using (platform.SubscribeToMessages(open, message =>
+            {
+                if (message.Severity == MessageSeverity.Error)
+                {
+                    Interlocked.CompareExchange(ref firstError, message.Text, null);
+                }
+
+                onMessage(message);
+            }))
+            using (cancellationToken.Register(() => platform.Interrupt(open)))
+            {
+                plan = await platform.ExplainAsync(open, sql, mode, onMessage, cancellationToken).ConfigureAwait(false);
+            }
+
+            Database = NullIfEmpty(open.Database) ?? Database;
+            if (firstError is not null && plan.Statements.Count == 0)
+            {
+                return new(ExecutionStatus.Failed, null, [], stopwatch.Elapsed, firstError);
+            }
+
+            var tables = await ReadTableContextAsync(open, plan, schema, onMessage, cancellationToken).ConfigureAwait(false);
+            return new(ExecutionStatus.Succeeded, plan, tables, stopwatch.Elapsed, firstError);
+        }
+        catch (Exception exception) when (IsCancellation(exception, cancellationToken))
+        {
+            onMessage(ExecutionMessage.Warning("Cancelled."));
+            return new(ExecutionStatus.Cancelled, null, [], stopwatch.Elapsed, null);
+        }
+        catch (Exception exception) when (exception is DbException or NotSupportedException or System.Xml.XmlException or System.Text.Json.JsonException or FormatException)
+        {
+            var description = exception is DbException ? platform.DescribeError(exception) : exception.Message;
+            onMessage(ExecutionMessage.Error(description));
+            return new(ExecutionStatus.Failed, null, [], stopwatch.Elapsed, description);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            onMessage(ExecutionMessage.Error(exception.Message));
+            return new(ExecutionStatus.Failed, null, [], stopwatch.Elapsed, exception.Message);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    // Statistics and DDL are extras for the report: a table that cannot be read (permissions, a
+    // temp table) is reported and left out rather than failing the plan.
+    private async Task<IReadOnlyList<PlanTableContext>> ReadTableContextAsync(
+        DbConnection open, ExecutionPlan plan, DataUi.Core.Schema.DatabaseSchema? schema, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        var objects = PlanTables.Resolve(plan, schema);
+        if (objects.Count == 0)
+        {
+            return [];
+        }
+
+        IReadOnlyList<TableStatistics> statistics = [];
+        try
+        {
+            statistics = await platform.GetTableStatisticsAsync(open, [.. objects.Select(item => (item.Schema, item.Name))], cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException exception)
+        {
+            onMessage(ExecutionMessage.Warning($"Could not read table statistics: {platform.DescribeError(exception)}"));
+        }
+
+        var tables = new List<PlanTableContext>();
+        foreach (var item in objects)
+        {
+            string? ddl = null;
+            try
+            {
+                ddl = await platform.GetDefinitionAsync(open, item, cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbException exception)
+            {
+                onMessage(ExecutionMessage.Warning($"Could not read the DDL of {item.Name}: {platform.DescribeError(exception)}"));
+            }
+
+            var itemStatistics = statistics.FirstOrDefault(entry => string.Equals(entry.Table, item.Name, StringComparison.OrdinalIgnoreCase)
+                && (entry.Schema is null || item.Schema is null || string.Equals(entry.Schema, item.Schema, StringComparison.OrdinalIgnoreCase)));
+            tables.Add(new PlanTableContext(item.Schema ?? itemStatistics?.Schema, item.Name, ddl, itemStatistics));
+        }
+
+        return tables;
+    }
 
     /// <summary>Points the session at another database, reopening it if the server will not switch in place.</summary>
     public async Task ChangeDatabaseAsync(string database, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)

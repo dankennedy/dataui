@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
+using DataUi.Core.Plans;
 using DataUi.Core.Platforms;
 using DataUi.Core.Restore;
 using DataUi.Core.Schema;
@@ -13,6 +14,61 @@ namespace DataUi.Platforms.PostgreSql;
 public sealed class PostgreSqlPlatform(IAccessTokenSource tokens) : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.PostgreSql;
+
+    public override PlanSupport PlanSupport => PlanSupport.Estimated | PlanSupport.Actual;
+
+    private static readonly HashSet<string> Explainable = new(StringComparer.Ordinal)
+    {
+        "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "VALUES", "EXECUTE", "WITH", "TABLE",
+    };
+
+    // VERBOSE names each relation's schema, which the DDL and statistics lookups need.
+    public override async Task<ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        var options = mode == PlanMode.Actual ? "ANALYZE, BUFFERS, VERBOSE, FORMAT JSON" : "VERBOSE, FORMAT JSON";
+        var plans = await ExplainEachAsync(
+            connection, sql, mode, Explainable, statement => $"EXPLAIN ({options}) {statement}", ReadTextAsync, onMessage, cancellationToken)
+            .ConfigureAwait(false);
+        return PostgreSqlPlanParser.Parse([.. plans.Select(plan => (plan.Statement, plan.Plan))], mode);
+    }
+
+    private const string StatisticsSql =
+        """
+        SELECT n.nspname, CASE WHEN c.reltuples < 0 THEN NULL ELSE c.reltuples::float8 END,
+               GREATEST(s.last_analyze, s.last_autoanalyze), s.n_live_tup::float8, s.n_mod_since_analyze::float8
+        FROM pg_class AS c
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        LEFT JOIN pg_stat_all_tables AS s ON s.relid = c.oid
+        WHERE c.relname = @name AND c.relkind IN ('r', 'p', 'm')
+          AND (n.nspname = @schema OR (@schema IS NULL AND pg_table_is_visible(c.oid)))
+        LIMIT 1
+        """;
+
+    public override async Task<IReadOnlyList<TableStatistics>> GetTableStatisticsAsync(
+        DbConnection connection, IReadOnlyList<(string? Schema, string Table)> tables, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        var result = new List<TableStatistics>();
+        foreach (var (schema, table) in tables)
+        {
+            await using var command = (NpgsqlCommand)CreateCommand(connection, StatisticsSql);
+            command.Parameters.Add(new NpgsqlParameter("schema", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)schema ?? DBNull.Value });
+            command.Parameters.Add(new NpgsqlParameter("name", NpgsqlTypes.NpgsqlDbType.Text) { Value = table });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            double? Number(int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetDouble(ordinal);
+            DateTimeOffset? analysed = reader.IsDBNull(2) ? null : reader.GetFieldValue<DateTimeOffset>(2);
+            result.Add(new TableStatistics(reader.GetString(0), table, Number(1),
+                [new StatisticsEntry("table (ANALYZE)", null, analysed, Number(3), null, Number(4))]));
+        }
+
+        return result;
+    }
 
     public override string DisplayName => "PostgreSQL";
 

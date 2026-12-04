@@ -3,10 +3,13 @@ using Avalonia.Threading;
 using AvaloniaEdit.Document;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DataUi.App.Services;
 using DataUi.App.Views.Highlighting;
 using DataUi.Core.Connections;
 using DataUi.Core.Help;
 using DataUi.Core.Execution;
+using DataUi.Core.Formatting;
+using DataUi.Core.Plans;
 using DataUi.Core.Results;
 
 namespace DataUi.App.ViewModels;
@@ -42,15 +45,18 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     private static readonly TimeSpan StreamInterval = TimeSpan.FromMilliseconds(100);
 
     private readonly AppServices services;
+    private readonly IDialogService dialogs;
     private DatabaseSession? session;
     private CancellationTokenSource? executionCancellation;
     private bool suppressDatabaseChange;
 
-    public QueryDocumentViewModel(string title, AppServices services, ConnectionProfile connection, string? database, string? text = null)
+    public QueryDocumentViewModel(
+        string title, AppServices services, IDialogService dialogs, ConnectionProfile connection, string? database, string? text = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         Title = title;
         this.services = services;
+        this.dialogs = dialogs;
         Connection = connection;
         Document = new TextDocument(text ?? string.Empty);
         OutputTabs = [Messages];
@@ -91,7 +97,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     public partial OutputTabViewModel? SelectedOutputTab { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand), nameof(ExportCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand), nameof(ExportCommand), nameof(ExplainEstimatedCommand), nameof(ExplainActualCommand))]
     public partial bool IsExecuting { get; private set; }
 
     /// <summary>Whether the syntax help panel is open beside the editor (F1).</summary>
@@ -240,6 +246,107 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
 
     private bool CanExecute(string? sql) => !IsExecuting;
 
+    public PlanSupport PlanSupport => services.Platforms.Get(Connection.Platform).PlanSupport;
+
+    public bool SupportsEstimatedPlan => PlanSupport.HasFlag(PlanSupport.Estimated);
+
+    public bool SupportsActualPlan => PlanSupport.HasFlag(PlanSupport.Actual);
+
+    /// <summary>Shows the plan the optimiser would use, without running anything (Ctrl+L).</summary>
+    [RelayCommand(CanExecute = nameof(CanExecute))]
+    private Task ExplainEstimatedAsync(string? sql) => ExplainAsync(sql, PlanMode.Estimated);
+
+    /// <summary>Runs the SQL and shows the plan with what really happened (Ctrl+Shift+L).</summary>
+    [RelayCommand(CanExecute = nameof(CanExecute))]
+    private Task ExplainActualAsync(string? sql) => ExplainAsync(sql, PlanMode.Actual);
+
+    private async Task ExplainAsync(string? sql, PlanMode mode)
+    {
+        if (string.IsNullOrWhiteSpace(sql))
+        {
+            return;
+        }
+
+        var wanted = mode == PlanMode.Actual ? PlanSupport.Actual : PlanSupport.Estimated;
+        if (!PlanSupport.HasFlag(wanted))
+        {
+            Messages.Add(ExecutionMessage.Warning($"{services.Platforms.Get(Connection.Platform).DisplayName} has no {mode.ToString().ToLowerInvariant()} plans."));
+            SelectedOutputTab = Messages;
+            return;
+        }
+
+        // An actual plan runs the statements for real, so ask before anything that writes.
+        if (mode == PlanMode.Actual
+            && SqlStatements.Split(sql, Connection.Platform).FirstOrDefault(statement => SqlStatements.ChangesData(statement, Connection.Platform)) is { } writing
+            && !await dialogs.ConfirmAsync(
+                "Run to get the actual plan?",
+                $"Getting the actual plan runs the SQL, and it changes data or schema:\n\n{Summarise(writing)}\n\nRun it?",
+                "Run"))
+        {
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        executionCancellation = cancellation;
+        IsExecuting = true;
+        RemovePlanTabs();
+        SelectedOutputTab = Messages;
+        try
+        {
+            session ??= new DatabaseSession(Connection, SelectedDatabase, services.Connections, services.Store);
+            var label = mode == PlanMode.Actual ? "actual plan" : "estimated plan";
+            Messages.Add(ExecutionMessage.Info($"{Connection.Name}{(session.Database is null ? string.Empty : $".{session.Database}")}> {label} of {Summarise(sql)}"));
+            var schema = await GetCompletionSchemaAsync();
+            var currentSession = session;
+            var databaseBefore = session.Database;
+            var result = await Task.Run(
+                () => currentSession.ExplainAsync(sql, mode, schema, message => Dispatcher.UIThread.Post(() => Messages.Add(message)), cancellation.Token),
+                CancellationToken.None);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            if (result.Plan is { } plan)
+            {
+                var statistics = result.Tables.Select(table => table.Statistics).OfType<TableStatistics>().ToList();
+                var findings = await Task.Run(() => PlanAnalyzer.Analyse(plan, statistics));
+                var platform = services.Platforms.Get(Connection.Platform).DisplayName;
+                var source = new PlanSource(platform, session.ServerVersion, session.Database, DateTimeOffset.Now);
+                var planLabel = $"{Header} at {source.CapturedAt.ToLocalTime():HH:mm:ss}: {Summarise(sql, 80)}";
+                var tab = new PlanTabViewModel(plan, findings, result.Tables, source, dialogs, services.PlanBaseline, planLabel);
+                OutputTabs.Add(tab);
+                SelectedOutputTab = tab;
+                Messages.Add(ExecutionMessage.Info($"Plan captured in {result.Duration.TotalMilliseconds:N0} ms: {tab.Summary}"));
+            }
+            else
+            {
+                Messages.Add(ExecutionMessage.Info($"{result.Status} in {result.Duration.TotalMilliseconds:N0} ms."));
+            }
+
+            SyncDatabase(session.Database);
+            if (mode == PlanMode.Actual && SchemaChanges.Detect(sql) is { } change)
+            {
+                string[] databases = [.. new[] { databaseBefore, session.Database }.OfType<string>().Distinct(StringComparer.Ordinal)];
+                SchemaChanged?.Invoke(this, new SchemaChangedEventArgs(Connection, databases, change.DatabaseListChanged));
+            }
+        }
+        finally
+        {
+            executionCancellation = null;
+            IsExecuting = false;
+        }
+    }
+
+    private void RemovePlanTabs()
+    {
+        for (var index = OutputTabs.Count - 1; index >= 0; index--)
+        {
+            if (OutputTabs[index] is PlanTabViewModel plan)
+            {
+                plan.Detach();
+                OutputTabs.RemoveAt(index);
+            }
+        }
+    }
+
     /// <summary>Rows written by the running export, then its total; shown beside the progress bar.</summary>
     [ObservableProperty]
     public partial string? ExportStatus { get; private set; }
@@ -326,6 +433,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     public override async ValueTask DisposeAsync()
     {
         executionCancellation?.Cancel();
+        RemovePlanTabs();
         if (session is not null)
         {
             await session.DisposeAsync();
@@ -432,9 +540,9 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
         }
     }
 
-    private static string Summarise(string sql)
+    private static string Summarise(string sql, int length = 200)
     {
         var singleLine = string.Join(' ', sql.Split((char[])['\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return singleLine.Length <= 200 ? singleLine : string.Concat(singleLine.AsSpan(0, 200), "…");
+        return singleLine.Length <= length ? singleLine : string.Concat(singleLine.AsSpan(0, length), "…");
     }
 }

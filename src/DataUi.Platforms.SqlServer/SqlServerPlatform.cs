@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Text;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
+using DataUi.Core.Formatting;
+using DataUi.Core.Plans;
 using DataUi.Core.Platforms;
 using DataUi.Core.Restore;
 using DataUi.Core.Schema;
@@ -192,6 +194,127 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
     // and Cancel waits on it until the batch ends (dotnet/SqlClient#2536, unfixed in 8.0). On the
     // synchronous path Cancel stops the server at once. Sessions already run off the UI thread.
     public override bool ExecutesSynchronously => true;
+
+    public override PlanSupport PlanSupport => PlanSupport.Estimated | PlanSupport.Actual;
+
+    // SHOWPLAN_XML compiles each batch without running it; STATISTICS XML runs it and adds a plan
+    // result after each statement. Either option must be set in a batch of its own.
+    public override async Task<ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(onMessage);
+        var option = mode == PlanMode.Estimated ? "SHOWPLAN_XML" : "STATISTICS XML";
+        await RunAndDiscardAsync(connection, $"SET {option} ON", cancellationToken).ConfigureAwait(false);
+        var documents = new List<string>();
+        try
+        {
+            foreach (var batch in SqlStatements.Split(sql, DatabasePlatformKind.SqlServer))
+            {
+                await using var command = CreateCommand(connection, batch);
+                command.CommandTimeout = 0;
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                do
+                {
+                    if (reader.FieldCount == 0)
+                    {
+                        continue;
+                    }
+
+                    var isPlan = reader.FieldCount == 1 && reader.GetName(0).EndsWith("XML Showplan", StringComparison.OrdinalIgnoreCase);
+                    long rows = 0;
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        if (isPlan)
+                        {
+                            documents.Add(reader.GetString(0));
+                        }
+                        else
+                        {
+                            rows++;
+                        }
+                    }
+
+                    if (!isPlan)
+                    {
+                        onMessage(ExecutionMessage.Info(string.Create(CultureInfo.InvariantCulture, $"A result of {rows:N0} rows was read and discarded.")));
+                    }
+                }
+                while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+            }
+        }
+        finally
+        {
+            // The session keeps its connection, so the option must be turned off even after a
+            // failure or a cancel, or every later run would return plans instead of rows.
+            try
+            {
+                await RunAndDiscardAsync(connection, $"SET {option} OFF", CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is DbException or InvalidOperationException)
+            {
+                onMessage(ExecutionMessage.Warning($"Could not turn {option} off; reconnect the console if results look wrong: {exception.Message}"));
+            }
+        }
+
+        return SqlServerPlanParser.Parse(documents, mode);
+    }
+
+    private const string StatisticsSql =
+        """
+        DECLARE @id int = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@name));
+        SELECT s.name,
+               STUFF((SELECT N', ' + c.name
+                      FROM sys.stats_columns AS sc
+                      JOIN sys.columns AS c ON c.object_id = sc.object_id AND c.column_id = sc.column_id
+                      WHERE sc.object_id = s.object_id AND sc.stats_id = s.stats_id
+                      ORDER BY sc.stats_column_id
+                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N''),
+               CAST(sp.last_updated AS datetime2), CAST(sp.rows AS float), CAST(sp.rows_sampled AS float), CAST(sp.modification_counter AS float),
+               (SELECT CAST(SUM(p.rows) AS float) FROM sys.partitions AS p WHERE p.object_id = @id AND p.index_id IN (0, 1))
+        FROM sys.stats AS s
+        OUTER APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) AS sp
+        WHERE s.object_id = @id
+        ORDER BY s.stats_id
+        """;
+
+    public override async Task<IReadOnlyList<TableStatistics>> GetTableStatisticsAsync(
+        DbConnection connection, IReadOnlyList<(string? Schema, string Table)> tables, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        var result = new List<TableStatistics>();
+
+        // Temp tables and table variables live in tempdb, out of reach of this database's catalog.
+        foreach (var (schema, table) in tables.Where(table => !table.Table.StartsWith('#') && !table.Table.StartsWith('@')))
+        {
+            await using var command = CreateCommand(connection, StatisticsSql);
+            AddParameter(command, "@schema", schema ?? "dbo");
+            AddParameter(command, "@name", table);
+            var entries = new List<StatisticsEntry>();
+            double? rows = null;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows ??= Number(reader, 6);
+                entries.Add(new StatisticsEntry(
+                    reader.GetString(0),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    // The server's local wall-clock time; kept as written rather than guessing its zone.
+                    reader.IsDBNull(2) ? null : new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc)),
+                    Number(reader, 3),
+                    Number(reader, 4),
+                    Number(reader, 5)));
+            }
+
+            if (entries.Count > 0)
+            {
+                result.Add(new TableStatistics(schema ?? "dbo", table, rows, entries));
+            }
+        }
+
+        return result;
+
+        static double? Number(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetDouble(ordinal);
+    }
 
     public override IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage)
     {

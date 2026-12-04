@@ -6,6 +6,40 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-04: Explorer folders and filter, execution plans with an AI brief
+
+- **Owner asked** for three additions that keep the app simple: telling procedures from functions
+  in the explorer, an explorer filter over the cached schema, and execution plans with analysis
+  and AI help.
+- **Built, on three stacked branches (unmerged):**
+  - `feat/explorer-kind-folders`: per-kind folders and icons. Core already told the kinds apart;
+    the explorer had flattened them.
+  - `feat/explorer-filter`: filter box searching cached schemas only.
+    - First version hid non-matching rows: 1.7 s on 10,000 tables, because every row was built.
+      Folders now hold only their matches (51 ms worst), and stay shut past 300 matches.
+  - `feat/execution-plans`:
+    - Capture on the console session for all four platforms; a common plan model with pure parsers.
+    - Platform-neutral checks; table statistics and DDL for the tables a plan reads.
+    - The Plan tab; Copy for AI and Save for AI.
+- **Owner decisions:**
+  - Q-36 is answered, decision 0020.
+  - The AI brief is never redacted, and has no redact dialog. Save for AI is a plain Save As.
+- **Real-engine findings:**
+  - SQL Server puts `LIKE` on a `varchar(max)` column in a separate Filter above the scan, so the
+    "scan that filters" rule also handles Filter over Scan (as MySQL always does).
+  - PostgreSQL shows `(col)::text` on every varchar comparison; those casts are ignored.
+- **Tests:** 194 app tests; 39 integration tests (2 skip without the psql and mysql clients),
+  including plan capture on SQL Server 2022, PostgreSQL 17 and MySQL 8.4 containers.
+- **Plan comparison** (owner's request, later the same day), on `feat/plan-comparison` (decision
+  0021):
+  - one app-wide baseline;
+  - the verdict comes from the best figure both plans share, then from table access;
+  - Copy comparison for AI.
+  - SQL Server's `ActualRowsRead` now feeds rows removed by a predicate, which a real-container test
+    needed.
+- **Next:** the owner tries the branches in a real window and merges; then phase 2 (statement under
+  the caret) on top of `SqlStatements.Split`.
+
 ## 2026-12-03 (late evening): Laptop feedback, diagram zoom, v0.1.1
 
 - **Owner report:** 0.1.0 works on the Ubuntu 24.04 laptop; the only gap was zooming the diagram.

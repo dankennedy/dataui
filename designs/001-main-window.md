@@ -74,10 +74,40 @@
   has Copy, Copy with headers and Select all.
 - Not yet: column reorder, sort, filter, value viewer, export.
 
+## Explorer folders and filter (implemented 2026-12-04)
+
+- Under each schema (or a database without schemas), objects sit in folders by kind: Tables,
+  Views, Procedures, Functions (scalar) and Table functions. Each folder shows a count, and each
+  kind has its own icon. Empty kinds get no folder; a lone folder opens by itself.
+- A filter box above the tree shows only objects whose name contains the text; with a dot it
+  also matches `schema.name`. Only cached schemas are searched, so filtering never connects.
+  Containers with matches open and show "N of M". Folders with more than 300 matches in total
+  stay shut. Esc or × clears the filter and restores which nodes were open.
+
+## Execution plans (implemented 2026-12-04, decision 0020)
+
+- The console toolbar's plan button offers Estimated plan (Ctrl+L) and Actual plan
+  (Ctrl+Shift+L, runs the SQL; asks first if it changes data). Neither is offered where the
+  platform has no plans; SQLite has no actual plans.
+- The Plan output tab shows:
+  - a summary;
+  - Copy for AI, Save for AI…, Save plan… and Copy plan;
+  - findings, most severe first, where choosing one selects its operator;
+  - the operator table, indented by depth: cost share with a bar, estimated rows, actual rows,
+    executions and time. Costly or warned operators are bold, and warned ones carry ⚠;
+  - a details pane for the selected operator.
+- Set as baseline / Clear baseline (decision 0021). With a baseline from any console, other Plan
+  tabs show a comparison above the findings:
+  - the verdict, in green when better and red when worse, and which plan it is against;
+  - figures as Baseline, This plan and Change;
+  - table access changes, and findings resolved or new.
+
+  Copy comparison for AI copies the comparison with both plans.
+
 ## Proposed next
 
 - Transaction mode on the console toolbar; schema picker for SQL Server.
 - Closable result tabs.
 - Inline "605 ms" execution marker in the editor gutter for the statement that ran (as DataGrip).
-- Explorer: badge "N of M" for filtered databases, per-connection colour, production marker.
+- Explorer: per-connection colour, production marker.
 - Remember splitter positions and open consoles across restarts.

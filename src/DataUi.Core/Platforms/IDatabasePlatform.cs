@@ -100,4 +100,19 @@ public interface IDatabasePlatform
 
     /// <summary>Formats a driver error for the Messages output, including position where known.</summary>
     string DescribeError(Exception exception);
+
+    /// <summary>Which plan modes <see cref="ExplainAsync"/> can capture.</summary>
+    Plans.PlanSupport PlanSupport { get; }
+
+    /// <summary>
+    /// Captures the plan of every statement in <paramref name="sql"/> on the session's connection,
+    /// leaving its options as they were. An actual plan runs the statements; their rows are read
+    /// and discarded.
+    /// </summary>
+    Task<Plans.ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, Plans.PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken);
+
+    /// <summary>Row counts and statistics freshness for the given tables; tables it cannot read are left out.</summary>
+    Task<IReadOnlyList<Plans.TableStatistics>> GetTableStatisticsAsync(
+        DbConnection connection, IReadOnlyList<(string? Schema, string Table)> tables, CancellationToken cancellationToken);
 }

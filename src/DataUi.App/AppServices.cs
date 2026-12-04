@@ -43,6 +43,9 @@ public sealed class AppServices
 
     public DataUi.Core.Restore.RestoreService Restore { get; }
 
+    /// <summary>The plan later plans are compared with, shared by every console.</summary>
+    public Services.PlanBaseline PlanBaseline { get; } = new();
+
     /// <summary>How long query history is kept.</summary>
     public const int HistoryRetentionMonths = 6;
 

@@ -67,6 +67,24 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         return await platform.GetDefinitionAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The cached database list, or null if none is cached; never touches the server.</summary>
+    public Task<DatabaseList?> GetCachedDatabasesAsync(Guid connectionId, CancellationToken cancellationToken) =>
+        cache.GetDatabasesAsync(connectionId, cancellationToken);
+
+    /// <summary>The cached schema of a database, or null if none is cached; never touches the server.</summary>
+    public async Task<DatabaseSchema?> GetCachedSchemaAsync(Guid connectionId, string database, CancellationToken cancellationToken)
+    {
+        var key = (connectionId, database);
+        if (loaded.TryGetValue(key, out var inMemory))
+        {
+            return inMemory;
+        }
+
+        return await cache.GetSchemaAsync(connectionId, database, cancellationToken).ConfigureAwait(false) is { } cached
+            ? loaded[key] = cached
+            : null;
+    }
+
     public async Task<DatabaseSchema> GetSchemaAsync(
         ConnectionProfile profile, string database, bool refresh, CancellationToken cancellationToken)
     {

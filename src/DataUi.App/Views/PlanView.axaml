@@ -1,0 +1,168 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             x:Class="DataUi.App.Views.PlanView"
+             x:DataType="vm:PlanTabViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.number">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontFamily" Value="{StaticResource CodeFontFamily}" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Opacity" Value="0.75" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.severity">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Width" Value="58" />
+    </Style>
+    <Style Selector="TextBlock.severity.High">
+      <Setter Property="Foreground" Value="#C62828" />
+    </Style>
+    <Style Selector="TextBlock.severity.Medium">
+      <Setter Property="Foreground" Value="#B26A00" />
+    </Style>
+    <Style Selector="TextBlock.severity.Low">
+      <Setter Property="Opacity" Value="0.7" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Padding="6,3"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Status}" VerticalAlignment="Center" Opacity="0.7" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+          <Button x:Name="BaselineButton" Content="{Binding BaselineButtonText}" Command="{Binding ToggleBaselineCommand}"
+                  ToolTip.Tip="Keep this plan to compare later plans with, from any console" />
+          <Button Content="Copy comparison for AI" Command="{Binding CopyComparisonForAiCommand}" IsVisible="{Binding HasComparison}"
+                  ToolTip.Tip="Copy a Markdown brief with the comparison and both plans, asking whether the change helped" />
+          <Button x:Name="CopyForAiButton" Content="Copy for AI" Command="{Binding CopyForAiCommand}"
+                  ToolTip.Tip="Copy a Markdown brief (query, findings, tables with DDL and statistics, and the plan) to paste into an AI assistant" />
+          <Button Content="Save for AI…" Command="{Binding SaveForAiCommand}"
+                  ToolTip.Tip="Save the same brief as a Markdown file" />
+          <Button Content="Save plan…" Command="{Binding SavePlanCommand}"
+                  ToolTip.Tip="Save the engine's raw plan (SQL Server: .sqlplan, opens in SSMS)" />
+          <Button Content="Copy plan" Command="{Binding CopyPlanCommand}" ToolTip.Tip="Copy the engine's raw plan" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Against the baseline: the verdict, the figures side by side, and what changed. -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding HasComparison}" Padding="8,4"
+            BorderThickness="0,0,0,1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <StackPanel Spacing="4">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock x:Name="VerdictText" FontWeight="SemiBold" Text="{Binding Comparison.Headline, FallbackValue=''}"
+                     Foreground="{Binding Comparison.Verdict, Converter={x:Static vm:PlanSeverityConverters.VerdictBrush}, FallbackValue={x:Null}}" />
+          <TextBlock Opacity="0.7" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     Text="{Binding BaselineLabel, StringFormat='against {0}'}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="Auto,*">
+          <StackPanel>
+          <Grid ColumnDefinitions="140,90,90,60">
+            <TextBlock Grid.Column="1" Classes="heading" HorizontalAlignment="Right" Text="Baseline" />
+            <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="This plan" />
+            <TextBlock Grid.Column="3" Classes="heading" HorizontalAlignment="Right" Text="Change" />
+          </Grid>
+          <ItemsControl ItemsSource="{Binding ComparisonMetrics}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:PlanMetricViewModel">
+                <Grid ColumnDefinitions="140,90,90,60">
+                  <TextBlock FontSize="12" Text="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Classes="number" Text="{Binding Before}" />
+                  <TextBlock Grid.Column="2" Classes="number" Text="{Binding After}" />
+                  <TextBlock Grid.Column="3" Classes="number" Text="{Binding Change}"
+                             Foreground="{Binding Verdict, Converter={x:Static vm:PlanSeverityConverters.VerdictBrush}}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          </StackPanel>
+          <ItemsControl Grid.Column="1" Margin="24,0,0,0" ItemsSource="{Binding FindingChanges}" MaxHeight="120">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock FontSize="12" Text="{Binding}" TextWrapping="Wrap" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <Grid RowDefinitions="Auto,Auto,*,4,Auto">
+      <!-- Findings: what the checks think matters, most severe first. -->
+      <ListBox Grid.Row="0" x:Name="FindingsList" MaxHeight="160"
+               IsVisible="{Binding HasFindings}"
+               ItemsSource="{Binding Findings}"
+               SelectedItem="{Binding SelectedFinding, Mode=TwoWay}">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="vm:PlanFindingViewModel">
+            <Grid ColumnDefinitions="Auto,*" ToolTip.Tip="{Binding Detail}">
+              <TextBlock Classes="severity" Classes.High="{Binding Finding.Severity, Converter={x:Static vm:PlanSeverityConverters.IsHigh}}"
+                         Classes.Medium="{Binding Finding.Severity, Converter={x:Static vm:PlanSeverityConverters.IsMedium}}"
+                         Classes.Low="{Binding Finding.Severity, Converter={x:Static vm:PlanSeverityConverters.IsLow}}"
+                         Text="{Binding SeverityText}" />
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Opacity="0.7" FontSize="12" />
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <!-- Operator table header; widths match the row template below. -->
+      <Grid Grid.Row="1" Margin="12,4,12,2" ColumnDefinitions="*,70,96,96,80,80">
+        <TextBlock Classes="heading" Text="Operator" />
+        <TextBlock Grid.Column="1" Classes="heading" HorizontalAlignment="Right" Text="Cost" />
+        <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="Est. rows" />
+        <TextBlock Grid.Column="3" Classes="heading" HorizontalAlignment="Right" Text="Actual rows" IsVisible="{Binding ShowsActuals}" />
+        <TextBlock Grid.Column="4" Classes="heading" HorizontalAlignment="Right" Text="Executions" />
+        <TextBlock Grid.Column="5" Classes="heading" HorizontalAlignment="Right" Text="Time" IsVisible="{Binding ShowsActuals}" />
+      </Grid>
+
+      <ListBox Grid.Row="2" x:Name="OperatorList"
+               ItemsSource="{Binding Rows}"
+               SelectedItem="{Binding SelectedRow, Mode=TwoWay}">
+        <ListBox.ItemTemplate>
+          <DataTemplate DataType="vm:PlanRowViewModel">
+            <Grid ColumnDefinitions="*,70,96,96,80,80" ToolTip.Tip="{Binding Details}">
+              <StackPanel Orientation="Horizontal" Margin="{Binding Indent}" Spacing="4">
+                <TextBlock Text="⚠" Foreground="#C62828" IsVisible="{Binding HasWarnings}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           FontWeight="{Binding IsHot, Converter={x:Static vm:PlanSeverityConverters.BoldWhen}}"
+                           Opacity="{Binding IsStatement, Converter={x:Static vm:PlanSeverityConverters.DimWhen}}" />
+              </StackPanel>
+              <Panel Grid.Column="1">
+                <!-- Bar under the percentage shows the operator's share of the statement's cost. -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Stretch" Opacity="0.25" Background="#E07B00"
+                        Width="{Binding CostShare, Converter={x:Static vm:PlanSeverityConverters.ShareToWidth}}" />
+                <TextBlock Classes="number" Text="{Binding CostText}" Margin="0,0,2,0" />
+              </Panel>
+              <TextBlock Grid.Column="2" Classes="number" Text="{Binding EstimatedRowsText}" />
+              <TextBlock Grid.Column="3" Classes="number" Text="{Binding ActualRowsText}" />
+              <TextBlock Grid.Column="4" Classes="number" Text="{Binding ExecutionsText}" />
+              <TextBlock Grid.Column="5" Classes="number" Text="{Binding TimeText}" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+      <GridSplitter Grid.Row="3" ResizeDirection="Rows" />
+
+      <!-- Everything known about the selected operator: conditions, warnings, engine extras. -->
+      <ScrollViewer Grid.Row="4" MaxHeight="140" Padding="8,4">
+        <SelectableTextBlock x:Name="DetailsText" Text="{Binding SelectedRow.Details, FallbackValue=''}" TextWrapping="Wrap"
+                             FontFamily="{StaticResource CodeFontFamily}" FontSize="12" />
+      </ScrollViewer>
+    </Grid>
+  </DockPanel>
+</UserControl>

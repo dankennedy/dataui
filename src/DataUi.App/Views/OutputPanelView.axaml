@@ -44,6 +44,9 @@
       <DataTemplate DataType="vm:ResultTabViewModel">
         <views:ResultsGridView Result="{Binding}" />
       </DataTemplate>
+      <DataTemplate DataType="vm:PlanTabViewModel">
+        <views:PlanView />
+      </DataTemplate>
     </TabControl.DataTemplates>
   </TabControl>
 </UserControl>

@@ -13,6 +13,7 @@ using DataUi.App.Services;
 using DataUi.App.ViewModels;
 using DataUi.App.Views;
 using DataUi.Core.Connections;
+using DataUi.Core.Plans;
 
 namespace DataUi.Tests;
 
@@ -34,12 +35,134 @@ public sealed class MainWindowTests
         await WaitUntil(() => connection.Children is [DatabaseNodeViewModel]);
         var database = connection.Children[0];
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
+        await WaitUntil(() => Objects(database).Count == 3);
 
-        database.Children.Select(node => (node.Name, node.Kind)).Should().Equal(
+        database.Children.Select(node => (node.Name, node.Kind, node.Badge)).Should().Equal(
+            ("Tables", ExplorerNodeKind.ObjectGroup, "2"),
+            ("Views", ExplorerNodeKind.ObjectGroup, "1"));
+        Objects(database).Select(node => (node.Name, node.Kind)).Should().Equal(
             ("customer", ExplorerNodeKind.Table),
             ("orders", ExplorerNodeKind.Table),
             ("order_summary", ExplorerNodeKind.View));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_filter_searches_cached_schemas_shows_only_matches_and_restores_the_tree_when_cleared()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var neverOpened = new ConnectionProfile
+        {
+            Name = "Never opened", Platform = DatabasePlatformKind.PostgreSql, Authentication = AuthenticationKind.Password, Host = "pg01",
+        };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, neverOpened);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 2);
+        var connection = database.Parent!;
+        connection.IsExpanded = false;
+        var other = viewModel.Explorer.Nodes.OfType<ConnectionNodeViewModel>().Single();
+
+        viewModel.Explorer.FilterText = "ORD";
+        await viewModel.Explorer.FilterApplied;
+        Dispatcher.UIThread.RunJobs();
+
+        connection.IsExpanded.Should().BeTrue();
+        other.IsVisible.Should().BeFalse("nothing is cached for it, and filtering never connects");
+        database.DisplayBadge.Should().Be("2 of 3");
+        var tables = database.Children.Single(node => node.Name == "Tables");
+        (tables.IsExpanded, tables.DisplayBadge).Should().Be((true, "1 of 2"));
+        tables.Children.Select(node => node.Name).Should().Equal("orders");
+        database.Children.Single(node => node.Name == "Views").Children.Single().IsVisible.Should().BeTrue();
+        viewModel.Explorer.FilterStatus.Should().BeNull();
+        SaveFrame(window, "main-window-explorer-filter.png");
+
+        viewModel.Explorer.FilterText = "zzz";
+        await viewModel.Explorer.FilterApplied;
+        database.Parent!.IsVisible.Should().BeFalse();
+        viewModel.Explorer.FilterStatus.Should().StartWith("No matches");
+
+        viewModel.Explorer.ClearFilterCommand.Execute(null);
+        await viewModel.Explorer.FilterApplied;
+        viewModel.Explorer.Nodes.SelectMany(node => node.SelfAndLoadedDescendants()).Should().OnlyContain(node => node.IsVisible && node.FilterBadge == null);
+        (connection.IsExpanded, database.IsExpanded, tables.IsExpanded).Should().Be((false, true, false), "the tree is as it was before filtering");
+        database.DisplayBadge.Should().Be("3");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_estimated_plan_shows_operators_and_findings_and_copies_a_full_brief_for_an_AI()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var dialogs = new FakeDialogService();
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedConsole!;
+        await document.DatabasesLoaded;
+        const string sql = "SELECT c.name, o.total FROM orders AS o JOIN customer AS c ON c.customer_id = o.customer_id WHERE o.note LIKE '%gift%' ORDER BY o.total";
+
+        await document.ExplainEstimatedCommand.ExecuteAsync(sql);
+        Dispatcher.UIThread.RunJobs();
+
+        var plan = document.OutputTabs.OfType<PlanTabViewModel>().Should().ContainSingle().Subject;
+        document.SelectedOutputTab.Should().Be(plan);
+        plan.Header.Should().Be("Estimated plan");
+        plan.Rows.Where(row => !row.IsStatement).Select(row => row.Node!.Access).Should().Contain([PlanAccess.Scan, PlanAccess.Seek]);
+        plan.Tables.Select(table => table.Table).Should().BeEquivalentTo(["orders", "customer"]);
+        plan.Tables.Should().OnlyContain(table => table.Ddl!.StartsWith("CREATE TABLE", StringComparison.Ordinal));
+        plan.Findings.Should().NotBeEmpty("SQLite sorts with a temporary B-tree, which the checks point out");
+        SaveFrame(window, "main-window-plan.png");
+
+        await plan.CopyForAiCommand.ExecuteAsync(null);
+
+        dialogs.Clipboard.OfType<string>().Last().Should().StartWith("# Query plan review")
+            .And.Contain(sql)
+            .And.Contain("CREATE TABLE orders")
+            .And.Contain("## Raw plan");
+        plan.Status.Should().StartWith("Copied for an AI assistant");
+        document.SupportsActualPlan.Should().BeFalse("SQLite has only estimated plans");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_plan_set_as_baseline_in_one_console_is_compared_with_a_later_plan_from_another()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var dialogs = new FakeDialogService();
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        const string sql = "SELECT total FROM orders WHERE customer_id = 1";
+
+        viewModel.OpenConsoleCommand.Execute(null);
+        var first = viewModel.SelectedConsole!;
+        await first.DatabasesLoaded;
+        await first.ExplainEstimatedCommand.ExecuteAsync(sql);
+        var baseline = first.OutputTabs.OfType<PlanTabViewModel>().Single();
+        baseline.ToggleBaselineCommand.Execute(null);
+        (baseline.IsBaseline, baseline.BaselineButtonText, baseline.HasComparison).Should().Be((true, "Clear baseline", false));
+
+        viewModel.OpenConsoleCommand.Execute(null);
+        var second = viewModel.SelectedConsole!;
+        await second.DatabasesLoaded;
+        await second.ExecuteCommand.ExecuteAsync("CREATE INDEX ix_orders_customer ON orders (customer_id)");
+        await second.ExplainEstimatedCommand.ExecuteAsync(sql);
+        Dispatcher.UIThread.RunJobs();
+
+        var candidate = second.OutputTabs.OfType<PlanTabViewModel>().Single();
+        candidate.HasComparison.Should().BeTrue();
+        candidate.Comparison!.Verdict.Should().Be(PlanVerdict.Better);
+        candidate.Comparison.Headline.Should().StartWith("Better: orders: Scan").And.Contain("Seek (ix_orders_customer)");
+        candidate.BaselineLabel.Should().StartWith("console_1 [Sample] at ").And.EndWith(sql);
+        SaveFrame(window, "main-window-plan-comparison.png");
+
+        await candidate.CopyComparisonForAiCommand.ExecuteAsync(null);
+        dialogs.Clipboard.OfType<string>().Last().Should().StartWith("# Query plan comparison")
+            .And.Contain("## Baseline: console_1 [Sample]")
+            .And.Contain("## This plan: console_2 [Sample]");
+
+        baseline.ToggleBaselineCommand.Execute(null);
+        (baseline.IsBaseline, candidate.HasComparison).Should().Be((false, false));
         window.Close();
     }
 
@@ -100,9 +223,9 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
+        await WaitUntil(() => Objects(database).Count == 3);
 
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "order_summary");
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "order_summary");
         await viewModel.OpenDefinitionCommand.ExecuteAsync(null);
 
         var document = viewModel.SelectedConsole!;
@@ -120,8 +243,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
-        database.Children.Single(node => node.Name == "customer").IsExpanded = true;
+        await WaitUntil(() => Objects(database).Count == 3);
+        Objects(database).Single(node => node.Name == "customer").IsExpanded = true;
 
         viewModel.Explorer.SelectedNode = database;
         viewModel.OpenConsoleCommand.Execute(null);
@@ -129,8 +252,8 @@ public sealed class MainWindowTests
         await document.DatabasesLoaded;
         document.ExecuteCommand.Execute("CREATE TABLE widget (widget_id INTEGER PRIMARY KEY)");
 
-        await WaitUntil(() => database.Children.Any(node => node.Name == "widget"));
-        database.Children.Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
+        await WaitUntil(() => Objects(database).Any(node => node.Name == "widget"));
+        Objects(database).Single(node => node.Name == "customer").IsExpanded.Should().BeTrue();
         (await environment.Store.GetSchemaAsync(environment.SampleProfile.Id, "main"))!.Objects.Should().Contain(item => item.Name == "widget");
         await WaitUntil(() => viewModel.StatusText == "Refreshed Sample after a schema change.");
         window.Close();
@@ -309,8 +432,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Any(node => node.Name == "note"));
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "customer");
+        await WaitUntil(() => Objects(database).Any(node => node.Name == "note"));
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "customer");
 
         viewModel.OpenRelationshipsCommand.Execute(null);
         var diagram = viewModel.SelectedDocument.Should().BeOfType<DiagramDocumentViewModel>().Subject;
@@ -710,8 +833,8 @@ public sealed class MainWindowTests
         var (window, viewModel) = await ShowMainWindowAsync(environment);
         var database = await ExpandToDatabaseAsync(viewModel);
         database.IsExpanded = true;
-        await WaitUntil(() => database.Children.Count == 3);
-        viewModel.Explorer.SelectedNode = database.Children.Single(node => node.Name == "orders");
+        await WaitUntil(() => Objects(database).Count == 3);
+        viewModel.Explorer.SelectedNode = Objects(database).Single(node => node.Name == "orders");
 
         viewModel.GenerateDdlCommand.CanExecute(null).Should().BeTrue();
         await viewModel.GenerateDdlCommand.ExecuteAsync(null);
@@ -898,6 +1021,17 @@ public sealed class MainWindowTests
         return connection.Children[0];
     }
 
+    // Objects sit in per-kind folders under a database; expanding a folder loads it at once.
+    private static List<ExplorerNodeViewModel> Objects(ExplorerNodeViewModel database)
+    {
+        foreach (var group in database.Children.OfType<ObjectGroupNodeViewModel>().ToList())
+        {
+            group.IsExpanded = true;
+        }
+
+        return database.Children.OfType<ObjectGroupNodeViewModel>().SelectMany(group => group.Children).ToList();
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -929,7 +1063,15 @@ public sealed class MainWindowTests
             return editor.Saved is not null;
         }
 
-        public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(true);
+        public List<string> Confirmations { get; } = [];
+
+        public bool ConfirmResult { get; set; } = true;
+
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText)
+        {
+            Confirmations.Add(message);
+            return Task.FromResult(ConfirmResult);
+        }
 
         public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
 
