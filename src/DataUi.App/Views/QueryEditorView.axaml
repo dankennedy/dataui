@@ -18,6 +18,16 @@
         <Button x:Name="ExportButton" Classes="toolbar" ToolTip.Tip="Export the highlighted text, or the whole console, to a file (Ctrl+E)">
           <PathIcon Classes="glyph" Data="{StaticResource IconExport}" />
         </Button>
+        <Button x:Name="PlanButton" Classes="toolbar" ToolTip.Tip="Execution plan of the highlighted text, or the whole console"
+                IsVisible="{Binding SupportsEstimatedPlan}">
+          <PathIcon Classes="glyph" Data="{StaticResource IconPlan}" />
+          <Button.Flyout>
+            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+              <MenuItem x:Name="EstimatedPlanItem" Header="Estimated plan (Ctrl+L)" />
+              <MenuItem x:Name="ActualPlanItem" Header="Actual plan, runs the SQL (Ctrl+Shift+L)" IsVisible="{Binding SupportsActualPlan}" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
         <Button Classes="toolbar" ToolTip.Tip="Cancel execution" Command="{Binding CancelCommand}">
           <PathIcon Classes="glyph" Data="{StaticResource IconStop}" />
         </Button>

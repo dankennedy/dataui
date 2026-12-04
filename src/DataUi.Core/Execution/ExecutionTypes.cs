@@ -47,6 +47,15 @@ public sealed record ExecutionResult(
     string? ErrorMessage,
     string? DatabaseAfter);
 
+/// <summary>A captured plan with the context gathered for it; <see cref="Plan"/> is null unless it succeeded.</summary>
+/// <param name="Warning">An error the server reported while some statements still produced plans.</param>
+public sealed record PlanCaptureResult(
+    ExecutionStatus Status,
+    Plans.ExecutionPlan? Plan,
+    IReadOnlyList<Plans.PlanTableContext> Tables,
+    TimeSpan Duration,
+    string? Warning);
+
 public sealed record QueryHistoryEntry(
     Guid ConnectionId,
     string? Database,

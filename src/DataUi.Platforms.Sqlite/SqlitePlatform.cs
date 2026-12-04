@@ -1,5 +1,7 @@
 using System.Data.Common;
 using DataUi.Core.Connections;
+using DataUi.Core.Execution;
+using DataUi.Core.Plans;
 using DataUi.Core.Platforms;
 using DataUi.Core.Schema;
 using Microsoft.Data.Sqlite;
@@ -9,6 +11,39 @@ namespace DataUi.Platforms.Sqlite;
 public sealed class SqlitePlatform : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.Sqlite;
+
+    // EXPLAIN QUERY PLAN has no run-time counterpart, so only estimated plans are offered.
+    public override PlanSupport PlanSupport => PlanSupport.Estimated;
+
+    private static readonly HashSet<string> Explainable = new(StringComparer.Ordinal)
+    {
+        "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH", "VALUES",
+    };
+
+    public override async Task<ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        if (mode == PlanMode.Actual)
+        {
+            throw new NotSupportedException("SQLite has no actual plans; use the estimated plan.");
+        }
+
+        var plans = await ExplainEachAsync(
+            connection, sql, mode, Explainable, statement => $"EXPLAIN QUERY PLAN {statement}", ReadRowsAsync, onMessage, cancellationToken)
+            .ConfigureAwait(false);
+        return SqlitePlanParser.Parse([.. plans.Select(plan => (plan.Statement, plan.Plan))]);
+
+        static async Task<IReadOnlyList<(int Id, int Parent, string Detail)>> ReadRowsAsync(DbDataReader reader, CancellationToken cancellationToken)
+        {
+            var rows = new List<(int, int, string)>();
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add((reader.GetInt32(0), reader.GetInt32(1), reader.GetString(3)));
+            }
+
+            return rows;
+        }
+    }
 
     public override string DisplayName => "SQLite";
 

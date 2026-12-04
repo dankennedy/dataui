@@ -65,7 +65,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        var document = new QueryDocumentViewModel($"console_{++consoleCounter}", services, profile, node.Database);
+        var document = new QueryDocumentViewModel($"console_{++consoleCounter}", services, dialogs, profile, node.Database);
         AddDocument(document);
         SelectedDocument = document;
     }
@@ -109,7 +109,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
                 return;
             }
 
-            var document = new QueryDocumentViewModel(name, services, profile, database, definition);
+            var document = new QueryDocumentViewModel(name, services, dialogs, profile, database, definition);
             AddDocument(document);
             SelectedDocument = document;
             StatusText = $"Opened the definition of {name}.";

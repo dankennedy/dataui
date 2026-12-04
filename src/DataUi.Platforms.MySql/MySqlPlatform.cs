@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Globalization;
 using DataUi.Core.Connections;
 using DataUi.Core.Execution;
+using DataUi.Core.Plans;
 using DataUi.Core.Platforms;
 using DataUi.Core.Restore;
 using DataUi.Core.Schema;
@@ -12,6 +13,76 @@ namespace DataUi.Platforms.MySql;
 public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformBase
 {
     public override DatabasePlatformKind Kind => DatabasePlatformKind.MySql;
+
+    public override PlanSupport PlanSupport => PlanSupport.Estimated | PlanSupport.Actual;
+
+    private static readonly HashSet<string> Explainable = new(StringComparer.Ordinal)
+    {
+        "SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE", "TABLE", "WITH",
+    };
+
+    // The tree format (8.0.16+) is the one EXPLAIN ANALYZE also prints, so both modes share a parser.
+    public override async Task<ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken)
+    {
+        var prefix = mode == PlanMode.Actual ? "EXPLAIN ANALYZE" : "EXPLAIN FORMAT=TREE";
+        var plans = await ExplainEachAsync(
+            connection, sql, mode, Explainable, statement => $"{prefix} {statement}", ReadTextAsync, onMessage, cancellationToken)
+            .ConfigureAwait(false);
+        return MySqlPlanParser.Parse([.. plans.Select(plan => (plan.Statement, plan.Plan))], mode);
+    }
+
+    private const string TableRowsSql =
+        "SELECT CAST(TABLE_ROWS AS DOUBLE) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @name";
+
+    private const string IndexStatisticsSql =
+        """
+        SELECT INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ', '), CAST(MAX(CARDINALITY) AS DOUBLE)
+        FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @name
+        GROUP BY INDEX_NAME
+        ORDER BY INDEX_NAME = 'PRIMARY' DESC, INDEX_NAME
+        """;
+
+    // MySQL does not say when index statistics were last sampled without access to the mysql
+    // schema, so entries carry cardinality (distinct values) and no update time.
+    public override async Task<IReadOnlyList<TableStatistics>> GetTableStatisticsAsync(
+        DbConnection connection, IReadOnlyList<(string? Schema, string Table)> tables, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        var result = new List<TableStatistics>();
+        foreach (var (_, table) in tables)
+        {
+            double? rows;
+            await using (var command = CreateCommand(connection, TableRowsSql))
+            {
+                AddParameter(command, "@name", table);
+                var value = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+                if (value is null)
+                {
+                    continue;
+                }
+
+                rows = value is DBNull ? null : Convert.ToDouble(value, CultureInfo.InvariantCulture);
+            }
+
+            var entries = new List<StatisticsEntry>();
+            await using (var command = CreateCommand(connection, IndexStatisticsSql))
+            {
+                AddParameter(command, "@name", table);
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+                while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    var cardinality = reader.IsDBNull(2) ? null : string.Create(CultureInfo.InvariantCulture, $"; {reader.GetDouble(2):N0} distinct values");
+                    entries.Add(new StatisticsEntry(reader.GetString(0), $"{reader.GetString(1)}{cardinality}", null, null, null, null, UpdateTimeKnown: false));
+                }
+            }
+
+            result.Add(new TableStatistics(null, table, rows, entries));
+        }
+
+        return result;
+    }
 
     public override string DisplayName => "MySQL";
 

@@ -40,6 +40,8 @@ public sealed partial class QueryEditorView : UserControl
         RunButton.Click += (_, _) => ExecuteCurrent();
         ExportButton.Click += (_, _) => ExportCurrent();
         FormatButton.Click += (_, _) => FormatCurrent();
+        EstimatedPlanItem.Click += (_, _) => ExplainCurrent(Core.Plans.PlanMode.Estimated);
+        ActualPlanItem.Click += (_, _) => ExplainCurrent(Core.Plans.PlanMode.Actual);
         // Tunnel so the shortcut is seen before the text area handles the key itself.
         Editor.AddHandler(KeyDownEvent, OnEditorKeyDown, RoutingStrategies.Tunnel);
         Editor.AddHandler(TextInputEvent, OnEditorTextInput, RoutingStrategies.Tunnel);
@@ -249,6 +251,13 @@ public sealed partial class QueryEditorView : UserControl
             ExportCurrent();
             e.Handled = true;
         }
+        else if ((e.PhysicalKey == PhysicalKey.L || e.Key == Key.L)
+            && e.KeyModifiers is KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift))
+        {
+            swallowNextTextInput = false;
+            ExplainCurrent(e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? Core.Plans.PlanMode.Actual : Core.Plans.PlanMode.Estimated);
+            e.Handled = true;
+        }
         else if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.Control)
         {
             swallowNextTextInput = false;
@@ -456,6 +465,22 @@ public sealed partial class QueryEditorView : UserControl
         if (DataContext is QueryDocumentViewModel document && document.ExportCommand.CanExecute(sql))
         {
             document.ExportCommand.Execute(sql);
+        }
+    }
+
+    // Plans cover what Alt+X would run: the highlighted text, or the whole console.
+    private void ExplainCurrent(Core.Plans.PlanMode mode)
+    {
+        if (DataContext is not QueryDocumentViewModel document)
+        {
+            return;
+        }
+
+        var sql = Editor.SelectionLength > 0 ? Editor.SelectedText : Editor.Text;
+        var command = mode == Core.Plans.PlanMode.Actual ? document.ExplainActualCommand : document.ExplainEstimatedCommand;
+        if (command.CanExecute(sql))
+        {
+            command.Execute(sql);
         }
     }
 

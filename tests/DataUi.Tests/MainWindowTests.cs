@@ -13,6 +13,7 @@ using DataUi.App.Services;
 using DataUi.App.ViewModels;
 using DataUi.App.Views;
 using DataUi.Core.Connections;
+using DataUi.Core.Plans;
 
 namespace DataUi.Tests;
 
@@ -86,6 +87,41 @@ public sealed class MainWindowTests
         viewModel.Explorer.Nodes.SelectMany(node => node.SelfAndLoadedDescendants()).Should().OnlyContain(node => node.IsVisible && node.FilterBadge == null);
         (connection.IsExpanded, database.IsExpanded, tables.IsExpanded).Should().Be((false, true, false), "the tree is as it was before filtering");
         database.DisplayBadge.Should().Be("3");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_estimated_plan_shows_operators_and_findings_and_copies_a_full_brief_for_an_AI()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
+        var dialogs = new FakeDialogService();
+        var (window, viewModel) = await ShowMainWindowAsync(environment, dialogs);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedConsole!;
+        await document.DatabasesLoaded;
+        const string sql = "SELECT c.name, o.total FROM orders AS o JOIN customer AS c ON c.customer_id = o.customer_id WHERE o.note LIKE '%gift%' ORDER BY o.total";
+
+        await document.ExplainEstimatedCommand.ExecuteAsync(sql);
+        Dispatcher.UIThread.RunJobs();
+
+        var plan = document.OutputTabs.OfType<PlanTabViewModel>().Should().ContainSingle().Subject;
+        document.SelectedOutputTab.Should().Be(plan);
+        plan.Header.Should().Be("Estimated plan");
+        plan.Rows.Where(row => !row.IsStatement).Select(row => row.Node!.Access).Should().Contain([PlanAccess.Scan, PlanAccess.Seek]);
+        plan.Tables.Select(table => table.Table).Should().BeEquivalentTo(["orders", "customer"]);
+        plan.Tables.Should().OnlyContain(table => table.Ddl!.StartsWith("CREATE TABLE", StringComparison.Ordinal));
+        plan.Findings.Should().NotBeEmpty("SQLite sorts with a temporary B-tree, which the checks point out");
+        SaveFrame(window, "main-window-plan.png");
+
+        await plan.CopyForAiCommand.ExecuteAsync(null);
+
+        dialogs.Clipboard.OfType<string>().Last().Should().StartWith("# Query plan review")
+            .And.Contain(sql)
+            .And.Contain("CREATE TABLE orders")
+            .And.Contain("## Raw plan");
+        plan.Status.Should().StartWith("Copied for an AI assistant");
+        document.SupportsActualPlan.Should().BeFalse("SQLite has only estimated plans");
         window.Close();
     }
 
@@ -986,7 +1022,15 @@ public sealed class MainWindowTests
             return editor.Saved is not null;
         }
 
-        public Task<bool> ConfirmAsync(string title, string message, string confirmText) => Task.FromResult(true);
+        public List<string> Confirmations { get; } = [];
+
+        public bool ConfirmResult { get; set; } = true;
+
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText)
+        {
+            Confirmations.Add(message);
+            return Task.FromResult(ConfirmResult);
+        }
 
         public Func<HistorySearchViewModel, Task<string?>> PickFromHistory { get; set; } = _ => Task.FromResult<string?>(null);
 

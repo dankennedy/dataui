@@ -43,6 +43,94 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
 
     public virtual string? CatalogDatabase => null;
 
+    public virtual Plans.PlanSupport PlanSupport => Plans.PlanSupport.None;
+
+    public virtual Task<Plans.ExecutionPlan> ExplainAsync(
+        DbConnection connection, string sql, Plans.PlanMode mode, Action<ExecutionMessage> onMessage, CancellationToken cancellationToken) =>
+        throw new NotSupportedException($"Execution plans are not available for {DisplayName}.");
+
+    public virtual Task<IReadOnlyList<Plans.TableStatistics>> GetTableStatisticsAsync(
+        DbConnection connection, IReadOnlyList<(string? Schema, string Table)> tables, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Plans.TableStatistics>>([]);
+
+    /// <summary>
+    /// Explains each statement of <paramref name="sql"/> on its own, for engines whose EXPLAIN takes
+    /// one statement. Statements EXPLAIN does not accept (first word not in <paramref name="explainable"/>)
+    /// are run for an actual plan, so later statements see their effect, and skipped for an estimated one.
+    /// </summary>
+    protected async Task<List<(string Statement, T Plan)>> ExplainEachAsync<T>(
+        DbConnection connection,
+        string sql,
+        Plans.PlanMode mode,
+        IReadOnlySet<string> explainable,
+        Func<string, string> explainSql,
+        Func<DbDataReader, CancellationToken, Task<T>> readPlan,
+        Action<ExecutionMessage> onMessage,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(explainable);
+        ArgumentNullException.ThrowIfNull(explainSql);
+        ArgumentNullException.ThrowIfNull(readPlan);
+        ArgumentNullException.ThrowIfNull(onMessage);
+        var plans = new List<(string, T)>();
+        foreach (var statement in Formatting.SqlStatements.Split(sql, Kind))
+        {
+            if (!explainable.Contains(Formatting.SqlStatements.FirstWord(statement, Kind)))
+            {
+                var summary = statement.Split('\n')[0].Trim();
+                if (mode == Plans.PlanMode.Actual)
+                {
+                    await RunAndDiscardAsync(connection, statement, cancellationToken).ConfigureAwait(false);
+                    onMessage(ExecutionMessage.Info($"Ran without a plan: {summary}"));
+                }
+                else
+                {
+                    onMessage(ExecutionMessage.Info($"No plan for: {summary}"));
+                }
+
+                continue;
+            }
+
+            await using var command = CreateCommand(connection, explainSql(statement));
+            command.CommandTimeout = 0;
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            plans.Add((statement, await readPlan(reader, cancellationToken).ConfigureAwait(false)));
+        }
+
+        return plans;
+    }
+
+    /// <summary>Reads the first column of every row as text, joined by line breaks (one-column EXPLAIN output).</summary>
+    protected static async Task<string> ReadTextAsync(DbDataReader reader, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var lines = new List<string>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            lines.Add(reader.GetValue(0).ToString() ?? string.Empty);
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// Runs one statement and reads every result to the end, discarding the rows, as an actual plan
+    /// runs statements that have no plan of their own (SET, CREATE TEMP TABLE) so later ones see their effect.
+    /// </summary>
+    protected static async Task RunAndDiscardAsync(DbConnection connection, string sql, CancellationToken cancellationToken)
+    {
+        await using var command = CreateCommand(connection, sql);
+        command.CommandTimeout = 0;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        do
+        {
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+            }
+        }
+        while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false));
+    }
+
     /// <summary>
     /// Lists objects in the current database. Columns, in order: schema (nullable), name, and a
     /// kind code: <c>T</c> table, <c>V</c> view, <c>P</c> procedure, <c>F</c> function, <c>R</c> function
