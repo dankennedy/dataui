@@ -110,7 +110,8 @@ dates.
 
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
   `v0.1.1`).
-- Merged to `main` on 2026-12-04 at the owner's request (not pushed, not tagged): explorer folders
+- Merged to `main` on 2026-12-04 at the owner's request, pushed and released as `v0.2.0` (release
+  run passed; Linux and Windows packages published): explorer folders
   by kind, the explorer filter, execution plans (decision 0020) and plan comparison (decision 0021).
 - Also merged on 2026-12-04: the Plan tab keeps operators and details visible when its inner
   splitter is dragged (`fix/plan-details-splitter`, reported by the owner).
@@ -118,8 +119,8 @@ dates.
 
 ## Next
 
-1. Owner: try folders, filter, plans and comparison in the installed build; then push and tag a
-   release if happy.
+1. Owner: upgrade the Ubuntu laptop to `v0.2.0`. The failed v0.1.0/v0.1.1 runs in Actions were
+   reruns that found the release already published; the releases themselves are fine.
 2. Owner:
    - Check the `v0.1.1` release run on GitHub Actions.
    - Upgrade the laptop with `bash install.sh` from the new package.
