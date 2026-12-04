@@ -28,8 +28,15 @@ Distil the session; never paste raw transcripts, connection details or real data
   - SQL Server puts `LIKE` on a `varchar(max)` column in a separate Filter above the scan, so the
     "scan that filters" rule also handles Filter over Scan (as MySQL always does).
   - PostgreSQL shows `(col)::text` on every varchar comparison; those casts are ignored.
-- **Tests:** 188 app tests; 38 integration tests (2 skip without the psql and mysql clients),
+- **Tests:** 194 app tests; 39 integration tests (2 skip without the psql and mysql clients),
   including plan capture on SQL Server 2022, PostgreSQL 17 and MySQL 8.4 containers.
+- **Plan comparison** (owner's request, later the same day), on `feat/plan-comparison` (decision
+  0021):
+  - one app-wide baseline;
+  - the verdict comes from the best figure both plans share, then from table access;
+  - Copy comparison for AI.
+  - SQL Server's `ActualRowsRead` now feeds rows removed by a predicate, which a real-container test
+    needed.
 - **Next:** the owner tries the branches in a real window and merges; then phase 2 (statement under
   the caret) on top of `SqlStatements.Split`.
 

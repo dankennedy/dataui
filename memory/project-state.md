@@ -59,6 +59,9 @@ dates.
     platform-neutral checks and the operator table. Copy for AI / Save for AI produce an
     unredacted Markdown brief: query, findings, tables' DDL and statistics, operators, raw plan.
     Save plan writes `.sqlplan` for SSMS.
+  - Plan comparison (decision 0021): Set as baseline on any Plan tab. Later plans in any console
+    show the verdict, figures side by side, table access changes and findings resolved or new.
+    Copy comparison for AI briefs both plans.
   - Relationship diagram tab (decision 0018):
     - expand foreign keys both ways, with inferred relationships drawn dashed;
     - "(All tables)"; three display modes;
@@ -83,7 +86,7 @@ dates.
   - **Not checked here:** whether the release runs succeeded.
   - **Local install:** a Release build of 0.1.1 is in the owner's Start menu, installed with
     `packaging/windows/install.ps1`.
-- **Verified:** 188 unit/SQLite/headless UI tests; 38 integration tests (2 skip without the psql and
+- **Verified:** 194 unit/SQLite/headless UI tests; 39 integration tests (2 skip without the psql and
   mysql clients) against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
   2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
@@ -111,12 +114,14 @@ dates.
   1. `feat/explorer-kind-folders`: explorer folders by kind.
   2. `feat/explorer-filter`: the explorer filter (on 1).
   3. `feat/execution-plans`: plans, checks and the AI brief, plus decision 0020 (on 2).
+  4. `feat/plan-comparison`: comparing with a baseline plan, decision 0021 (on 3).
 
-  Merging `feat/execution-plans` brings in all three.
+  Merging `feat/plan-comparison` brings in all four.
 
 ## Next
 
-1. Owner: try the three branches (folders, filter, plans) in a real window; merge when happy.
+1. Owner: try the four branches (folders, filter, plans, comparison) in a real window; merge when
+   happy.
 2. Owner:
    - Check the `v0.1.1` release run on GitHub Actions.
    - Upgrade the laptop with `bash install.sh` from the new package.

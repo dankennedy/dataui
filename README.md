@@ -19,8 +19,8 @@ from source.
   limit (Ctrl+E), generated DDL for tables, and a relationship diagram with inferred
   relationships, auto arrange and image export.
 - Estimated (Ctrl+L) and actual (Ctrl+Shift+L) execution plans, with checks that point out
-  likely problems, and a Markdown brief (query, plan, DDL, statistics) to paste into an AI
-  assistant.
+  likely problems, a comparison against a baseline plan to see whether a change helped, and a
+  Markdown brief (query, plan, DDL, statistics) to paste into an AI assistant.
 - Restore a `.bacpac`, PostgreSQL dump or MySQL dump into a new database.
 
 ## Install

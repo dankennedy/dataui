@@ -96,6 +96,13 @@
   - the operator table, indented by depth: cost share with a bar, estimated rows, actual rows,
     executions and time. Costly or warned operators are bold, and warned ones carry ⚠;
   - a details pane for the selected operator.
+- Set as baseline / Clear baseline (decision 0021). With a baseline from any console, other Plan
+  tabs show a comparison above the findings:
+  - the verdict, in green when better and red when worse, and which plan it is against;
+  - figures as Baseline, This plan and Change;
+  - table access changes, and findings resolved or new.
+
+  Copy comparison for AI copies the comparison with both plans.
 
 ## Proposed next
 
