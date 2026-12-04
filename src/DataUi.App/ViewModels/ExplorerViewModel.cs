@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using DataUi.Core.Connections;
 
 namespace DataUi.App.ViewModels;
@@ -11,8 +12,105 @@ public sealed partial class ExplorerViewModel(AppServices services) : Observable
     /// <summary>Saved connections, ordered by folder then name; shared with the console pickers.</summary>
     public ObservableCollection<ConnectionProfile> Connections { get; } = [];
 
+    // Typing pauses this long before the tree is filtered, so each keystroke does not rebuild it.
+    private static readonly TimeSpan FilterDelay = TimeSpan.FromMilliseconds(150);
+
+    private ExplorerFilter? filter;
+    private HashSet<ExplorerNodeViewModel>? expandedBeforeFilter;
+    private CancellationTokenSource? pendingFilter;
+
     [ObservableProperty]
     public partial ExplorerNodeViewModel? SelectedNode { get; set; }
+
+    /// <summary>Shows only objects whose name contains this text, searched in the cached schemas.</summary>
+    [ObservableProperty]
+    public partial string FilterText { get; set; } = string.Empty;
+
+    /// <summary>What the filter found, or why it found nothing; null when not filtering.</summary>
+    [ObservableProperty]
+    public partial string? FilterStatus { get; private set; }
+
+    /// <summary>Completes when the latest filter text has been applied; for tests.</summary>
+    public Task FilterApplied { get; private set; } = Task.CompletedTask;
+
+    partial void OnFilterTextChanged(string value)
+    {
+        pendingFilter?.Cancel();
+        pendingFilter = new CancellationTokenSource();
+        FilterApplied = DelayThenFilterAsync(value.Trim(), pendingFilter.Token);
+    }
+
+    [RelayCommand]
+    private void ClearFilter() => FilterText = string.Empty;
+
+    private async Task DelayThenFilterAsync(string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (text.Length > 0)
+            {
+                await Task.Delay(FilterDelay, cancellationToken);
+            }
+
+            await ApplyFilterAsync(text, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer text.
+        }
+    }
+
+    private async Task ApplyFilterAsync(string text, CancellationToken cancellationToken)
+    {
+        filter?.MarkStale();
+        if (text.Length == 0)
+        {
+            filter = null;
+            SetRootFilter(null);
+            if (expandedBeforeFilter is { } expanded)
+            {
+                foreach (var node in Nodes)
+                {
+                    node.ClearFilter(expanded);
+                }
+            }
+
+            expandedBeforeFilter = null;
+            FilterStatus = null;
+            return;
+        }
+
+        expandedBeforeFilter ??= [.. Nodes.SelectMany(node => node.SelfAndLoadedDescendants()).Where(node => node.IsExpanded)];
+        var profiles = Connections.ToList();
+        var next = await Task.Run(() => ExplorerFilter.CreateAsync(text, profiles, services.Schema, cancellationToken), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        filter = next;
+        SetRootFilter(next);
+        foreach (var node in Nodes.ToList())
+        {
+            await node.ApplyFilterAsync(next);
+            if (next.IsStale)
+            {
+                return;
+            }
+        }
+
+        FilterStatus = next.TotalMatches switch
+        {
+            0 => "No matches in the cached schemas. Expand a database to cache it.",
+            > ExplorerFilter.MaxMatchesToOpen => $"{next.TotalMatches:N0} matches; folders stay shut until the filter narrows.",
+            _ => null,
+        };
+    }
+
+    private void SetRootFilter(ExplorerFilter? value)
+    {
+        foreach (var node in Nodes)
+        {
+            node.Filter = value;
+        }
+    }
 
     public IEnumerable<string> Folders => Connections
         .Select(profile => profile.Folder)
@@ -70,6 +168,12 @@ public sealed partial class ExplorerViewModel(AppServices services) : Observable
         foreach (var connection in rootConnections)
         {
             Nodes.Add(connection);
+        }
+
+        if (FilterText.Trim().Length > 0)
+        {
+            expandedBeforeFilter = null;
+            OnFilterTextChanged(FilterText);
         }
     }
 

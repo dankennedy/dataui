@@ -44,6 +44,25 @@
             </Button>
           </StackPanel>
         </Grid>
+        <Grid DockPanel.Dock="Top" Margin="4,0,4,4">
+          <TextBox x:Name="ExplorerFilterBox"
+                   Text="{Binding Explorer.FilterText}"
+                   Watermark="Filter objects in cached databases"
+                   Padding="6,3,26,3">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Escape" Command="{Binding Explorer.ClearFilterCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Button Classes="toolbar" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" Padding="4,0"
+                  ToolTip.Tip="Clear the filter (Esc)"
+                  Command="{Binding Explorer.ClearFilterCommand}"
+                  IsVisible="{Binding Explorer.FilterText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <TextBlock Text="×" FontSize="12" />
+          </Button>
+        </Grid>
+        <TextBlock DockPanel.Dock="Top" Margin="8,0,8,4" Opacity="0.7" TextWrapping="Wrap" FontSize="12"
+                   Text="{Binding Explorer.FilterStatus}"
+                   IsVisible="{Binding Explorer.FilterStatus, Converter={x:Static ObjectConverters.IsNotNull}}" />
         <TreeView x:Name="ExplorerTree"
                   ItemsSource="{Binding Explorer.Nodes}"
                   SelectedItem="{Binding Explorer.SelectedNode, Mode=TwoWay}">
@@ -63,6 +82,7 @@
           <TreeView.Styles>
             <Style Selector="TreeViewItem" x:DataType="vm:ExplorerNodeViewModel">
               <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+              <Setter Property="IsVisible" Value="{Binding IsVisible}" />
               <Setter Property="MinHeight" Value="24" />
             </Style>
           </TreeView.Styles>
@@ -77,7 +97,7 @@
                             Data="{Binding IconKey, Converter={x:Static views:ResourceKeyToGeometryConverter.Instance}}" />
                 </Panel>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                <TextBlock Classes="badge" Text="{Binding Badge}" IsVisible="{Binding Badge, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <TextBlock Classes="badge" Text="{Binding DisplayBadge}" IsVisible="{Binding DisplayBadge, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>
             </TreeDataTemplate>
           </TreeView.ItemTemplate>

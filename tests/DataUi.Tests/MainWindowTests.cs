@@ -47,6 +47,49 @@ public sealed class MainWindowTests
     }
 
     [AvaloniaFact]
+    public async Task The_filter_searches_cached_schemas_shows_only_matches_and_restores_the_tree_when_cleared()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var neverOpened = new ConnectionProfile
+        {
+            Name = "Never opened", Platform = DatabasePlatformKind.PostgreSql, Authentication = AuthenticationKind.Password, Host = "pg01",
+        };
+        var (window, viewModel) = await ShowMainWindowAsync(environment, neverOpened);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => database.Children.Count == 2);
+        var connection = database.Parent!;
+        connection.IsExpanded = false;
+        var other = viewModel.Explorer.Nodes.OfType<ConnectionNodeViewModel>().Single();
+
+        viewModel.Explorer.FilterText = "ORD";
+        await viewModel.Explorer.FilterApplied;
+        Dispatcher.UIThread.RunJobs();
+
+        connection.IsExpanded.Should().BeTrue();
+        other.IsVisible.Should().BeFalse("nothing is cached for it, and filtering never connects");
+        database.DisplayBadge.Should().Be("2 of 3");
+        var tables = database.Children.Single(node => node.Name == "Tables");
+        (tables.IsExpanded, tables.DisplayBadge).Should().Be((true, "1 of 2"));
+        tables.Children.Select(node => node.Name).Should().Equal("orders");
+        database.Children.Single(node => node.Name == "Views").Children.Single().IsVisible.Should().BeTrue();
+        viewModel.Explorer.FilterStatus.Should().BeNull();
+        SaveFrame(window, "main-window-explorer-filter.png");
+
+        viewModel.Explorer.FilterText = "zzz";
+        await viewModel.Explorer.FilterApplied;
+        database.Parent!.IsVisible.Should().BeFalse();
+        viewModel.Explorer.FilterStatus.Should().StartWith("No matches");
+
+        viewModel.Explorer.ClearFilterCommand.Execute(null);
+        await viewModel.Explorer.FilterApplied;
+        viewModel.Explorer.Nodes.SelectMany(node => node.SelfAndLoadedDescendants()).Should().OnlyContain(node => node.IsVisible && node.FilterBadge == null);
+        (connection.IsExpanded, database.IsExpanded, tables.IsExpanded).Should().Be((false, true, false), "the tree is as it was before filtering");
+        database.DisplayBadge.Should().Be("3");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_console_opens_only_on_a_connection_and_offers_no_connection_choice()
     {
         await using var environment = await TestEnvironment.CreateAsync(orderRows: 10);
