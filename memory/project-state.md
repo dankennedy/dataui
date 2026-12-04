@@ -112,8 +112,9 @@ dates.
   `v0.1.1`).
 - Merged to `main` on 2026-12-04 at the owner's request (not pushed, not tagged): explorer folders
   by kind, the explorer filter, execution plans (decision 0020) and plan comparison (decision 0021).
-- **Local install:** a Release build of `main` (`0.2.0-preview+b0087fc`) replaced the Start menu
-  install.
+- Also merged on 2026-12-04: the Plan tab keeps operators and details visible when its inner
+  splitter is dragged (`fix/plan-details-splitter`, reported by the owner).
+- **Local install:** a Release build including that fix replaced the Start menu install.
 
 ## Next
 
