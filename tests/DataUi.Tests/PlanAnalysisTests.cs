@@ -18,7 +18,8 @@ public sealed class PlanAnalysisTests
             -- trailing comment only
             """;
 
-        SqlStatements.Split(sql, DatabasePlatformKind.PostgreSql).Should().Equal(
+        // The source file's line endings depend on the checkout, so compare with \n line breaks.
+        SqlStatements.Split(sql, DatabasePlatformKind.PostgreSql).Select(statement => statement.ReplaceLineEndings("\n")).Should().Equal(
             "-- leading comment\nSELECT 'a;b' AS x",
             "/* ; */\nSELECT $$ ; $$");
     }
