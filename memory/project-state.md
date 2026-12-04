@@ -3,7 +3,7 @@
 Machine-portable state of play for humans and agents. Update whenever it changes; use absolute
 dates.
 
-**Last updated:** 2026-12-03
+**Last updated:** 2026-12-04
 
 ## ▶ Start here
 
@@ -51,6 +51,14 @@ dates.
     rows stream straight to the file, with a live row count.
   - Keys and foreign keys are introspected and cached on all four platforms (cache upgraded on
     2026-12-03), and table-valued functions are their own kind.
+  - Explorer folders by kind under each schema: Tables, Views, Procedures, Functions, Table
+    functions. A filter box searches the cached schemas by name (`schema.name` too) without
+    connecting. Measured on 10,000 tables: at most 31 ms per pass plus 51 ms of layout.
+  - Execution plans (decision 0020): Ctrl+L estimated, Ctrl+Shift+L actual (asks before SQL that
+    changes data), on every platform (SQLite estimated only). The Plan tab shows findings from
+    platform-neutral checks and the operator table. Copy for AI / Save for AI produce an
+    unredacted Markdown brief: query, findings, tables' DDL and statistics, operators, raw plan.
+    Save plan writes `.sqlplan` for SSMS.
   - Relationship diagram tab (decision 0018):
     - expand foreign keys both ways, with inferred relationships drawn dashed;
     - "(All tables)"; three display modes;
@@ -75,12 +83,15 @@ dates.
   - **Not checked here:** whether the release runs succeeded.
   - **Local install:** a Release build of 0.1.1 is in the owner's Start menu, installed with
     `packaging/windows/install.ps1`.
-- **Verified:** 153 unit/SQLite/headless UI tests; 34 integration tests (2 skip without the psql and
+- **Verified:** 188 unit/SQLite/headless UI tests; 38 integration tests (2 skip without the psql and
   mysql clients) against SQL Server 2022,
   PostgreSQL 17 and MySQL 8.4 containers. **Entra sign-in confirmed working by the owner on
   2026-12-02** (SQL Server; the PostgreSQL/MySQL Entra paths are covered only by the fake-token tests).
-- **Not yet verified:** the custom grid in a real window (only headless); Option+X on macOS; startup
-  time.
+- **Not yet verified:**
+  - The custom grid, explorer filter and Plan tab in a real window (only headless).
+  - Option+X on macOS.
+  - Startup time.
+  - Plans against Azure SQL with real workloads.
 - **Known limits until phase 2 splits statements:**
   - A multi-statement run is one batch.
   - On PostgreSQL that batch is one implicit transaction, so `CREATE DATABASE` and the like must
@@ -95,18 +106,26 @@ dates.
 ## Branches
 
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
-  `v0.1.1`). No open feature branches.
+  `v0.1.1`).
+- Stacked, unmerged, awaiting the owner, in merge order:
+  1. `feat/explorer-kind-folders`: explorer folders by kind.
+  2. `feat/explorer-filter`: the explorer filter (on 1).
+  3. `feat/execution-plans`: plans, checks and the AI brief, plus decision 0020 (on 2).
+
+  Merging `feat/execution-plans` brings in all three.
 
 ## Next
 
-1. Owner:
+1. Owner: try the three branches (folders, filter, plans) in a real window; merge when happy.
+2. Owner:
    - Check the `v0.1.1` release run on GitHub Actions.
    - Upgrade the laptop with `bash install.sh` from the new package.
-2. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
+3. Owner: Refresh the Azure SQL connection. It still listed only two databases on 2026-12-03; the
    explorer now shows a warning node if opening `master` fails. If it does, find how DataGrip lists
    databases with the same account.
-3. Phase 2: statement splitter, run statement under caret, one command per statement.
-4. Deferred:
+4. Phase 2: run the statement under the caret, one command per statement. `SqlStatements.Split`
+   (added for plans) is the splitter to build on.
+5. Deferred:
    - Importing or transferring data between databases (owner, 2026-12-03).
    - macOS packages, code signing, automatic updates (Velopack) and trimming.
 

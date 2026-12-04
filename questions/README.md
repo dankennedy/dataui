@@ -38,7 +38,6 @@ date, and any resulting decision goes in `decisions/`.
 |---|---|---|---|
 | Q-30 | Run with no selection: statement under the caret (DataGrip) or whole console? | phase 2 | Statement under caret; Shift+Ctrl+Enter runs all |
 | Q-34 | Transaction modes: auto-commit only at first, or manual commit/rollback early? | phase 2 | Auto-commit first, manual in phase 4 |
-| Q-36 | Execution plans (SQL Server showplan, Postgres `EXPLAIN`)? | phase 5 | Text output only, no graphical plan |
 | Q-37 | Parameters / variables in consoles (DataGrip-style `?` or `:name` prompts)? | phase 4 | Not needed |
 | Q-38 | Results: one tab per result set (DataGrip) or stacked grids in one tab (SSMS)? | phase 2 | One tab per result set |
 
@@ -82,3 +81,4 @@ date, and any resulting decision goes in `decisions/`.
 | Q-16 | Add Entra sign-in for PostgreSQL and MySQL | decision 0014 |
 | Q-01 | "Yes" to merging and to the branch policy question it was asked with: docs may go straight to `main`, code goes through a branch | AGENTS.md |
 | Q-41 (part) | Alt+X runs the highlighted text; Ctrl+Enter removed | decision 0012 |
+| Q-36 | Estimated and actual plans on every platform, with plan checks and a Markdown brief for an AI assistant, unredacted; no graphical plan (2026-12-04) | decision 0020 |
