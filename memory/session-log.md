@@ -19,7 +19,9 @@ Distil the session; never paste raw transcripts, connection details or real data
   also covers the .NET 11.0.0 runtime; the package and the SDK pin were both raised.
 - **Release:** `v0.3.0` tagged from the branch at the owner's request.
 - **Merged** to `main` at the owner's request, after the tag.
-- **Next:** owner tries Alt+F1 in a real window.
+- **Owner report on 0.3.0:** keys seemed to be missing. They were cached correctly; the likely cause
+  is a table with none, whose empty folders were hidden. `v0.3.1` always shows them for tables.
+- **Next:** owner confirms keys show on a table that has them.
 
 ## 2026-12-04: Explorer folders and filter, execution plans with an AI brief
 

@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using DataUi.App.ViewModels;
+using DataUi.Core.Connections;
 using DataUi.Core.Schema;
 
 namespace DataUi.Tests;
@@ -48,5 +49,19 @@ public sealed class ExplorerTests
 
         groups.Should().ContainSingle().Which.IsExpanded.Should().BeTrue();
         groups[0].Children.Single().Name.Should().Be("Orders");
+    }
+
+    [Fact]
+    public void A_table_without_keys_still_shows_the_folder_but_SQLite_claims_nothing_about_constraints()
+    {
+        TableItem[] items = [new("dbo", "Entry", "ix_entry", TableItemKind.Index, "nonclustered", "id", null)];
+
+        IEnumerable<(string, int)> Folders(SchemaObjectKind kind, DatabasePlatformKind platform) =>
+            TableItemGroupNodeViewModel.Group(items, kind, platform)
+                .Select(group => (TableItemGroupNodeViewModel.TitleOf(group.Kind), group.Items.Count));
+
+        Folders(SchemaObjectKind.Table, DatabasePlatformKind.SqlServer).Should().Equal(("Indexes", 1), ("Keys", 0), ("Constraints", 0));
+        Folders(SchemaObjectKind.Table, DatabasePlatformKind.Sqlite).Should().Equal(("Indexes", 1), ("Keys", 0));
+        Folders(SchemaObjectKind.View, DatabasePlatformKind.SqlServer).Should().Equal(("Indexes", 1));
     }
 }

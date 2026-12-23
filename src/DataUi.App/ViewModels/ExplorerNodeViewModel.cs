@@ -577,7 +577,7 @@ public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
     protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExplorerNodeViewModel>>(
             [
-                .. TableItemGroupNodeViewModel.For(LoadedSchema?.ItemsOf(schemaObject) ?? [], this),
+                .. TableItemGroupNodeViewModel.For(LoadedSchema?.ItemsOf(schemaObject) ?? [], schemaObject.Kind, this),
                 .. schemaObject.Columns.Select(column => new ColumnNodeViewModel(column, this)),
             ]);
 
@@ -602,23 +602,36 @@ public sealed class ColumnNodeViewModel : ExplorerNodeViewModel
 
 /// <summary>
 /// The indexes, keys or constraints of one table. These folders come before the columns, so a wide
-/// table does not push them out of sight. Empty ones are left out.
+/// table does not push them out of sight. A table shows empty ones too, so having no keys can be told
+/// apart from keys not being shown.
 /// </summary>
 public sealed class TableItemGroupNodeViewModel : ExplorerNodeViewModel
 {
     private readonly IReadOnlyList<TableItem> items;
 
     private TableItemGroupNodeViewModel(ExplorerNodeKind itemKind, IReadOnlyList<TableItem> items, ExplorerNodeViewModel parent)
-        : base(ExplorerNodeKind.TableItemGroup, TitleOf(itemKind), parent, hasLazyChildren: true)
+        : base(ExplorerNodeKind.TableItemGroup, TitleOf(itemKind), parent, hasLazyChildren: items.Count > 0)
     {
         this.items = items;
         Badge = items.Count.ToString(CultureInfo.CurrentCulture);
     }
 
-    public static IEnumerable<ExplorerNodeViewModel> For(IEnumerable<TableItem> items, ExplorerNodeViewModel parent) =>
-        items.GroupBy(item => KindOf(item.Kind))
-            .OrderBy(group => group.Key)
-            .Select(group => new TableItemGroupNodeViewModel(group.Key, [.. group], parent));
+    public static IEnumerable<ExplorerNodeViewModel> For(IEnumerable<TableItem> items, SchemaObjectKind objectKind, ExplorerNodeViewModel parent) =>
+        Group(items, objectKind, parent.Profile?.Platform).Select(group => new TableItemGroupNodeViewModel(group.Kind, group.Items, parent));
+
+    /// <summary>
+    /// Items by the folder they belong in: every folder for a table, otherwise only those with items.
+    /// SQLite does not report constraints, so an empty folder there would claim more than is known.
+    /// </summary>
+    public static IEnumerable<(ExplorerNodeKind Kind, IReadOnlyList<TableItem> Items)> Group(
+        IEnumerable<TableItem> items, SchemaObjectKind objectKind, DatabasePlatformKind? platform)
+    {
+        var byKind = items.ToLookup(item => KindOf(item.Kind));
+        return new[] { ExplorerNodeKind.Index, ExplorerNodeKind.Key, ExplorerNodeKind.Constraint }
+            .Where(kind => byKind.Contains(kind)
+                || (objectKind == SchemaObjectKind.Table && !(kind == ExplorerNodeKind.Constraint && platform == DatabasePlatformKind.Sqlite)))
+            .Select(kind => (kind, (IReadOnlyList<TableItem>)[.. byKind[kind]]));
+    }
 
     /// <summary>The folder an item belongs in, as the kind of its node.</summary>
     public static ExplorerNodeKind KindOf(TableItemKind kind) => kind switch

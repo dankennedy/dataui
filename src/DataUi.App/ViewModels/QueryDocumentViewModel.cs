@@ -401,9 +401,9 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
         var tabs = new List<OutputTabViewModel>();
         AddGrid("Columns", ["Column", "Type", "Nullable", "Default", "Extra", "Collation"], details.Columns.Select(column =>
             new object?[] { column.Name, column.DataType, column.IsNullable ? "yes" : "no", column.Default, column.Extra, column.Collation }));
-        foreach (var group in details.Items.GroupBy(entry => TableItemGroupNodeViewModel.KindOf(entry.Kind)).OrderBy(group => group.Key))
+        foreach (var group in TableItemGroupNodeViewModel.Group(details.Items, item.Kind, Connection.Platform))
         {
-            AddGrid(TableItemGroupNodeViewModel.TitleOf(group.Key), ["Name", "Type", "Columns", "Details"], group.Select(entry =>
+            AddGrid(TableItemGroupNodeViewModel.TitleOf(group.Kind), ["Name", "Type", "Columns", "Details"], group.Items.Select(entry =>
                 new object?[] { entry.Name, entry.Type, entry.Columns, entry.Detail }));
         }
 
@@ -451,7 +451,8 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
             }
 
             result.MarkComplete();
-            if (result.RowCount > 0)
+            // An empty tab says a table has none; a table with no columns no longer exists.
+            if (result.RowCount > 0 || (item.Kind == SchemaObjectKind.Table && details.Columns.Count > 0))
             {
                 var tab = new ResultTabViewModel(result, title);
                 tab.Sync();

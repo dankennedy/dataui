@@ -111,6 +111,8 @@ dates.
 
 ## Branches
 
+- `fix/show-empty-table-folders` (2026-12-23, merged, tagged `v0.3.1`): tables show empty Indexes,
+  Keys and Constraints folders and tabs with a 0.
 - `feat/object-details` (2026-12-23, tagged `v0.3.0` from the branch, then merged to `main`
   the same day, both at the owner's request): indexes, keys and constraints in the explorer, Alt+F1, and the advisory fix. Upgrading drops cached schemas, so each database is re-read on its next expand.
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
