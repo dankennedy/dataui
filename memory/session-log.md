@@ -18,7 +18,8 @@ Distil the session; never paste raw transcripts, connection details or real data
 - **Advisory fix:** GHSA-jhxf-6qff-p2jg broke the build (NU1903) through SqlClient's dependency and
   also covers the .NET 11.0.0 runtime; the package and the SDK pin were both raised.
 - **Release:** `v0.3.0` tagged from the branch at the owner's request.
-- **Next:** merge the branch to `main`; owner tries Alt+F1 in a real window.
+- **Merged** to `main` at the owner's request, after the tag.
+- **Next:** owner tries Alt+F1 in a real window.
 
 ## 2026-12-04: Explorer folders and filter, execution plans with an AI brief
 

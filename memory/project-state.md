@@ -111,8 +111,8 @@ dates.
 
 ## Branches
 
-- `feat/object-details` (2026-12-23, tagged `v0.3.0` from the branch at the owner's request, not
-  merged to `main`): indexes, keys and constraints in the explorer, Alt+F1, and the advisory fix. Upgrading drops cached schemas, so each database is re-read on its next expand.
+- `feat/object-details` (2026-12-23, tagged `v0.3.0` from the branch, then merged to `main`
+  the same day, both at the owner's request): indexes, keys and constraints in the explorer, Alt+F1, and the advisory fix. Upgrading drops cached schemas, so each database is re-read on its next expand.
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
   `v0.1.1`).
 - Merged to `main` on 2026-12-04 at the owner's request, pushed and released as `v0.2.0` (release
