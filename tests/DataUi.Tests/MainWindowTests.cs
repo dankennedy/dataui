@@ -931,7 +931,7 @@ public sealed class MainWindowTests
         await WaitUntil(() => !document.IsExecuting);
 
         document.IsHelpOpen.Should().BeFalse("plain F1 opens help, not Alt+F1");
-        document.OutputTabs.Skip(1).Select(tab => tab.Header).Should().Equal("Columns (4)", "Indexes (2)", "Keys (3)");
+        document.OutputTabs.Skip(1).Select(tab => tab.Header).Should().Equal("Columns (4)", "Indexes (2)", "Keys (3)", "Referenced by (0)");
         document.SelectedOutputTab.Should().Be(document.OutputTabs[1]);
         var columns = ((ResultTabViewModel)document.OutputTabs[1]).Result;
         columns.GetRow(2).Should().Equal("weight", "REAL", "yes", "1.5", "", "");

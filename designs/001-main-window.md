@@ -115,7 +115,8 @@
 ## Object details (implemented 2026-12-23)
 
 - A table in the explorer opens to Indexes, Keys (primary, unique, foreign) and Constraints (check,
-  default, exclusion) folders, then its columns. Empty folders are left out. The badge gives the
+  default, exclusion) folders, then its columns. Tables show empty folders and tabs with a 0, so
+  "has none" is visible (except SQLite constraints, which it does not report). The badge gives the
   type and columns; the tooltip adds referenced columns, included columns, filter or expression.
 - Alt+F1 describes the highlighted name, or the name at the caret, modelled on `sp_help` and
   `sp_helptext`. Tables open Columns, Indexes, Keys, Constraints and Referenced by tabs; routines
