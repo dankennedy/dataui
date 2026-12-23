@@ -90,6 +90,28 @@ internal static class LocalStoreSchema
         DELETE FROM cached_object;
         DELETE FROM cached_schema;
         """,
+
+        // Indexes, keys and constraints (2026-12-23). Cached schemas lack them, so they are dropped
+        // and re-read from the server when next expanded.
+        """
+        CREATE TABLE IF NOT EXISTS cached_table_item (
+            connection_id TEXT NOT NULL,
+            database TEXT NOT NULL,
+            schema_name TEXT NOT NULL,
+            table_name TEXT NOT NULL,
+            kind INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL,
+            columns TEXT NOT NULL,
+            detail TEXT NULL,
+            PRIMARY KEY (connection_id, database, schema_name, table_name, kind, name)
+        ) WITHOUT ROWID;
+
+        DELETE FROM cached_relationship;
+        DELETE FROM cached_column;
+        DELETE FROM cached_object;
+        DELETE FROM cached_schema;
+        """,
     ];
 
     public static async Task UpgradeAsync(string connectionString, CancellationToken cancellationToken)

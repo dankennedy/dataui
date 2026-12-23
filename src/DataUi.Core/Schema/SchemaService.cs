@@ -67,6 +67,35 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         return await platform.GetDefinitionAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Finds the object a name refers to. A name the cache does not know may be newer than the
+    /// cache, so the schema is read again from the server once before giving up.
+    /// </summary>
+    public async Task<SchemaObject?> FindObjectAsync(
+        ConnectionProfile profile, string database, ObjectName name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(name);
+        var hasSchemas = connections.Platforms.Get(profile.Platform).HasSchemas;
+        if (await GetCachedSchemaAsync(profile.Id, database, cancellationToken).ConfigureAwait(false) is { } cached
+            && name.FindIn(cached, hasSchemas) is { } found)
+        {
+            return found;
+        }
+
+        return name.FindIn(await GetSchemaAsync(profile, database, refresh: true, cancellationToken).ConfigureAwait(false), hasSchemas);
+    }
+
+    /// <summary>Describes an object from the server; never cached, so it is always current.</summary>
+    public async Task<ObjectDetails> DescribeAsync(
+        ConnectionProfile profile, string database, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var platform = connections.Platforms.Get(profile.Platform);
+        await using var connection = await connections.OpenAsync(profile, database, cancellationToken).ConfigureAwait(false);
+        return await platform.DescribeAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The cached database list, or null if none is cached; never touches the server.</summary>
     public Task<DatabaseList?> GetCachedDatabasesAsync(Guid connectionId, CancellationToken cancellationToken) =>
         cache.GetDatabasesAsync(connectionId, cancellationToken);
@@ -104,7 +133,8 @@ public sealed class SchemaService(ConnectionFactory connections, ISchemaCache ca
         await using var connection = await connections.OpenAsync(profile, database, cancellationToken).ConfigureAwait(false);
         var objects = await platform.GetSchemaObjectsAsync(connection, cancellationToken).ConfigureAwait(false);
         var relationships = await platform.GetRelationshipsAsync(connection, cancellationToken).ConfigureAwait(false);
-        var schema = new DatabaseSchema(database, objects, timeProvider.GetLocalNow()) { Relationships = relationships };
+        var tableItems = await platform.GetTableItemsAsync(connection, cancellationToken).ConfigureAwait(false);
+        var schema = new DatabaseSchema(database, objects, timeProvider.GetLocalNow()) { Relationships = relationships, TableItems = tableItems };
         await cache.SaveSchemaAsync(profile.Id, schema, cancellationToken).ConfigureAwait(false);
         return loaded[key] = schema;
     }

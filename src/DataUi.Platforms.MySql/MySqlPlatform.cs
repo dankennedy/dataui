@@ -115,6 +115,45 @@ public sealed class MySqlPlatform(IAccessTokenSource tokens) : DatabasePlatformB
         WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL
         """;
 
+    // CHECK_CONSTRAINTS arrived in 8.0.16; the versioned comment hides that part from older servers.
+    protected override string TableItemsSql =>
+        """
+        SELECT NULL, i.TABLE_NAME, 'I', i.INDEX_NAME, CONCAT(IF(i.NON_UNIQUE = 0, 'unique ', ''), LOWER(i.INDEX_TYPE)),
+               CONCAT(COALESCE(i.COLUMN_NAME, '(expression)'), IF(i.SUB_PART IS NULL, '', CONCAT('(', i.SUB_PART, ')')), IF(i.COLLATION = 'D', ' DESC', '')),
+               NULL, 0, i.SEQ_IN_INDEX, NULL, NULL
+        FROM information_schema.STATISTICS AS i
+        WHERE i.TABLE_SCHEMA = DATABASE() AND (@table IS NULL OR i.TABLE_NAME = @table)
+        UNION ALL
+        SELECT NULL, c.TABLE_NAME, IF(c.CONSTRAINT_TYPE = 'UNIQUE', 'U', 'P'), c.CONSTRAINT_NAME,
+               IF(c.CONSTRAINT_TYPE = 'UNIQUE', 'unique key', 'primary key'), k.COLUMN_NAME, NULL, 0, k.ORDINAL_POSITION, NULL, NULL
+        FROM information_schema.TABLE_CONSTRAINTS AS c
+        JOIN information_schema.KEY_COLUMN_USAGE AS k
+          ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.CONSTRAINT_NAME = c.CONSTRAINT_NAME
+        WHERE c.TABLE_SCHEMA = DATABASE() AND c.CONSTRAINT_TYPE IN ('PRIMARY KEY', 'UNIQUE') AND (@table IS NULL OR c.TABLE_NAME = @table)
+        UNION ALL
+        SELECT NULL, r.TABLE_NAME, 'F', r.CONSTRAINT_NAME, 'foreign key', k.COLUMN_NAME, k.REFERENCED_COLUMN_NAME, 0, k.ORDINAL_POSITION,
+               IF(k.REFERENCED_TABLE_SCHEMA = DATABASE(), k.REFERENCED_TABLE_NAME, CONCAT(k.REFERENCED_TABLE_SCHEMA, '.', k.REFERENCED_TABLE_NAME)),
+               CONCAT(IF(r.DELETE_RULE = 'NO ACTION', '', CONCAT('on delete ', LOWER(r.DELETE_RULE), ' ')), IF(r.UPDATE_RULE = 'NO ACTION', '', CONCAT('on update ', LOWER(r.UPDATE_RULE), ' ')))
+        FROM information_schema.REFERENTIAL_CONSTRAINTS AS r
+        JOIN information_schema.KEY_COLUMN_USAGE AS k
+          ON k.CONSTRAINT_SCHEMA = r.CONSTRAINT_SCHEMA AND k.TABLE_NAME = r.TABLE_NAME AND k.CONSTRAINT_NAME = r.CONSTRAINT_NAME
+        WHERE r.CONSTRAINT_SCHEMA = DATABASE() AND (@table IS NULL OR r.TABLE_NAME = @table)
+        /*!80016 UNION ALL
+        SELECT NULL, c.TABLE_NAME, 'C', c.CONSTRAINT_NAME, 'check', NULL, NULL, 0, 0, NULL, k.CHECK_CLAUSE
+        FROM information_schema.TABLE_CONSTRAINTS AS c
+        JOIN information_schema.CHECK_CONSTRAINTS AS k ON k.CONSTRAINT_SCHEMA = c.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = c.CONSTRAINT_NAME
+        WHERE c.TABLE_SCHEMA = DATABASE() AND c.CONSTRAINT_TYPE = 'CHECK' AND (@table IS NULL OR c.TABLE_NAME = @table) */
+        """;
+
+    protected override string ColumnDetailsSql =>
+        """
+        SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE = 'YES', COLUMN_DEFAULT,
+               NULLIF(CONCAT(LOWER(EXTRA), IF(COALESCE(GENERATION_EXPRESSION, '') = '', '', CONCAT(' as (', GENERATION_EXPRESSION, ')'))), ''),
+               COLLATION_NAME
+        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @table
+        ORDER BY ORDINAL_POSITION
+        """;
+
     protected override string ColumnsSql =>
         """
         SELECT NULL, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE = 'YES', ORDINAL_POSITION

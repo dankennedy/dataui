@@ -22,6 +22,12 @@ public enum ExplorerNodeKind
     Function,
     TableFunction,
     Column,
+
+    /// <summary>A folder of a table's indexes, keys or constraints.</summary>
+    TableItemGroup,
+    Index,
+    Key,
+    Constraint,
     Message,
 }
 
@@ -95,6 +101,10 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
         ExplorerNodeKind.Function => "IconFunction",
         ExplorerNodeKind.TableFunction => "IconTableFunction",
         ExplorerNodeKind.Column => "IconColumn",
+        ExplorerNodeKind.TableItemGroup => "IconFolder",
+        ExplorerNodeKind.Index => "IconIndex",
+        ExplorerNodeKind.Key => "IconKey",
+        ExplorerNodeKind.Constraint => "IconConstraint",
         _ => "IconInfo",
     };
 
@@ -106,6 +116,9 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
 
     /// <summary>The database this node belongs to, if any.</summary>
     public virtual string? Database => Parent?.Database;
+
+    /// <summary>The loaded schema of <see cref="Database"/>, for nodes below a database.</summary>
+    protected virtual DatabaseSchema? LoadedSchema => Parent?.LoadedSchema;
 
     protected bool HasLazyChildren { get; }
 
@@ -158,8 +171,8 @@ public abstract partial class ExplorerNodeViewModel : ObservableObject
     /// </summary>
     internal virtual Task<int> ApplyFilterAsync(ExplorerFilter filter)
     {
-        // Messages and columns: columns belong to an object that matched; messages are noise.
-        IsVisible = Kind == ExplorerNodeKind.Column;
+        // Everything inside an object belongs to one that matched; messages are noise.
+        IsVisible = Kind != ExplorerNodeKind.Message;
         return Task.FromResult(0);
     }
 
@@ -370,12 +383,17 @@ public sealed class ConnectionNodeViewModel : ExplorerNodeViewModel
 public sealed class DatabaseNodeViewModel(string name, AppServices services, ExplorerNodeViewModel parent)
     : ExplorerNodeViewModel(ExplorerNodeKind.Database, name, parent, hasLazyChildren: true)
 {
+    private DatabaseSchema? loadedSchema;
+
     public override string Database => Name;
+
+    protected override DatabaseSchema? LoadedSchema => loadedSchema;
 
     protected override async Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken)
     {
         var profile = Profile!;
         var schema = await Task.Run(() => services.Schema.GetSchemaAsync(profile, Name, refresh, cancellationToken), cancellationToken);
+        loadedSchema = schema;
         Badge = schema.Objects.Count.ToString(CultureInfo.CurrentCulture);
         ToolTip = LoadedAtText(schema.LoadedAt);
 
@@ -558,7 +576,10 @@ public sealed class ObjectNodeViewModel : ExplorerNodeViewModel
 
     protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<ExplorerNodeViewModel>>(
-            [.. schemaObject.Columns.Select(column => new ColumnNodeViewModel(column, this))]);
+            [
+                .. TableItemGroupNodeViewModel.For(LoadedSchema?.ItemsOf(schemaObject) ?? [], this),
+                .. schemaObject.Columns.Select(column => new ColumnNodeViewModel(column, this)),
+            ]);
 
     private static ExplorerNodeKind KindOf(SchemaObject item) => item.Kind switch
     {
@@ -576,5 +597,56 @@ public sealed class ColumnNodeViewModel : ExplorerNodeViewModel
         : base(ExplorerNodeKind.Column, column.Name, parent)
     {
         Badge = column.IsNullable ? column.DataType : $"{column.DataType} not null";
+    }
+}
+
+/// <summary>
+/// The indexes, keys or constraints of one table. These folders come before the columns, so a wide
+/// table does not push them out of sight. Empty ones are left out.
+/// </summary>
+public sealed class TableItemGroupNodeViewModel : ExplorerNodeViewModel
+{
+    private readonly IReadOnlyList<TableItem> items;
+
+    private TableItemGroupNodeViewModel(ExplorerNodeKind itemKind, IReadOnlyList<TableItem> items, ExplorerNodeViewModel parent)
+        : base(ExplorerNodeKind.TableItemGroup, TitleOf(itemKind), parent, hasLazyChildren: true)
+    {
+        this.items = items;
+        Badge = items.Count.ToString(CultureInfo.CurrentCulture);
+    }
+
+    public static IEnumerable<ExplorerNodeViewModel> For(IEnumerable<TableItem> items, ExplorerNodeViewModel parent) =>
+        items.GroupBy(item => KindOf(item.Kind))
+            .OrderBy(group => group.Key)
+            .Select(group => new TableItemGroupNodeViewModel(group.Key, [.. group], parent));
+
+    /// <summary>The folder an item belongs in, as the kind of its node.</summary>
+    public static ExplorerNodeKind KindOf(TableItemKind kind) => kind switch
+    {
+        TableItemKind.Index => ExplorerNodeKind.Index,
+        TableItemKind.PrimaryKey or TableItemKind.UniqueKey or TableItemKind.ForeignKey => ExplorerNodeKind.Key,
+        _ => ExplorerNodeKind.Constraint,
+    };
+
+    public static string TitleOf(ExplorerNodeKind kind) => kind switch
+    {
+        ExplorerNodeKind.Index => "Indexes",
+        ExplorerNodeKind.Key => "Keys",
+        _ => "Constraints",
+    };
+
+    public override Task RefreshAsync() => Parent!.RefreshAsync();
+
+    protected override Task<IReadOnlyList<ExplorerNodeViewModel>> CreateChildrenAsync(bool refresh, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ExplorerNodeViewModel>>([.. items.Select(item => new TableItemNodeViewModel(item, this))]);
+}
+
+public sealed class TableItemNodeViewModel : ExplorerNodeViewModel
+{
+    public TableItemNodeViewModel(TableItem item, ExplorerNodeViewModel parent)
+        : base(TableItemGroupNodeViewModel.KindOf(item.Kind), item.Name, parent)
+    {
+        Badge = item.Columns.Length == 0 ? item.Type : $"{item.Type} ({item.Columns})";
+        ToolTip = item.Detail is null ? Badge : $"{Badge} {item.Detail}";
     }
 }

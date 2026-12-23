@@ -41,7 +41,7 @@ public sealed partial class MainWindow : Window
             viewModel.OpenDefinitionCommand.Execute(null);
             e.Handled = true;
         }
-        else if (viewModel.Explorer.SelectedNode is { Kind: not (ExplorerNodeKind.Folder or ExplorerNodeKind.Connection or ExplorerNodeKind.ObjectGroup or ExplorerNodeKind.Message) })
+        else if (viewModel.Explorer.SelectedNode is { Kind: not (ExplorerNodeKind.Folder or ExplorerNodeKind.Connection or ExplorerNodeKind.ObjectGroup or ExplorerNodeKind.TableItemGroup or ExplorerNodeKind.Message) })
         {
             viewModel.OpenConsoleCommand.Execute(null);
             e.Handled = true;

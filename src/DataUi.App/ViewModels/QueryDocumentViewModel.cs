@@ -11,6 +11,7 @@ using DataUi.Core.Execution;
 using DataUi.Core.Formatting;
 using DataUi.Core.Plans;
 using DataUi.Core.Results;
+using DataUi.Core.Schema;
 
 namespace DataUi.App.ViewModels;
 
@@ -97,7 +98,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     public partial OutputTabViewModel? SelectedOutputTab { get; set; }
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand), nameof(ExportCommand), nameof(ExplainEstimatedCommand), nameof(ExplainActualCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand), nameof(ExecuteCommand), nameof(ExportCommand), nameof(ExplainEstimatedCommand), nameof(ExplainActualCommand), nameof(DescribeCommand))]
     public partial bool IsExecuting { get; private set; }
 
     /// <summary>Whether the syntax help panel is open beside the editor (F1).</summary>
@@ -335,6 +336,130 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
         }
     }
 
+    /// <summary>
+    /// Describes an object as SSMS does on Alt+F1: a table's columns, indexes, keys, constraints and
+    /// referencing foreign keys; a routine's source; both for a view. Runs on its own connection, so
+    /// the console's session and any open transaction are left alone.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanDescribe))]
+    private async Task DescribeAsync(ObjectName? name)
+    {
+        if (name is null)
+        {
+            Messages.Add(ExecutionMessage.Warning("Highlight an object name, or put the caret on one, to describe it."));
+            SelectedOutputTab = Messages;
+            return;
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        executionCancellation = cancellation;
+        IsExecuting = true;
+        try
+        {
+            var database = session?.Database ?? SelectedDatabase;
+            if (name.Database(PlatformHasSchemas) is { } named)
+            {
+                database = Databases.FirstOrDefault(item => string.Equals(item, named, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var found = database is null
+                ? null
+                : await Task.Run(() => services.Schema.FindObjectAsync(Connection, database, name, cancellation.Token), cancellation.Token);
+            if (found is null)
+            {
+                Messages.Add(ExecutionMessage.Warning($"No table, view, procedure or function named {name} was found{(database is null ? string.Empty : $" in {database}")}."));
+                SelectedOutputTab = Messages;
+                return;
+            }
+
+            var details = await Task.Run(() => services.Schema.DescribeAsync(Connection, database!, found, cancellation.Token), cancellation.Token);
+            ShowDetails(found, details);
+        }
+        catch (Exception) when (cancellation.IsCancellationRequested)
+        {
+            // Drivers report a cancelled command with exception types of their own.
+            Messages.Add(ExecutionMessage.Warning("Cancelled."));
+            SelectedOutputTab = Messages;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Messages.Add(ExecutionMessage.Error($"Could not describe {name}: {services.Platforms.Get(Connection.Platform).DescribeError(exception)}"));
+            SelectedOutputTab = Messages;
+        }
+        finally
+        {
+            executionCancellation = null;
+            IsExecuting = false;
+        }
+    }
+
+    private bool CanDescribe(ObjectName? name) => !IsExecuting;
+
+    private void ShowDetails(SchemaObject item, ObjectDetails details)
+    {
+        var qualified = item.Schema is null ? item.Name : $"{item.Schema}.{item.Name}";
+        var tabs = new List<OutputTabViewModel>();
+        AddGrid("Columns", ["Column", "Type", "Nullable", "Default", "Extra", "Collation"], details.Columns.Select(column =>
+            new object?[] { column.Name, column.DataType, column.IsNullable ? "yes" : "no", column.Default, column.Extra, column.Collation }));
+        foreach (var group in details.Items.GroupBy(entry => TableItemGroupNodeViewModel.KindOf(entry.Kind)).OrderBy(group => group.Key))
+        {
+            AddGrid(TableItemGroupNodeViewModel.TitleOf(group.Key), ["Name", "Type", "Columns", "Details"], group.Select(entry =>
+                new object?[] { entry.Name, entry.Type, entry.Columns, entry.Detail }));
+        }
+
+        AddGrid("Referenced by", ["Foreign key", "Table", "Columns", "References"], details.ReferencedBy.Select(key =>
+            new object?[]
+            {
+                key.Name, key.FromSchema is null ? key.FromTable : $"{key.FromSchema}.{key.FromTable}",
+                string.Join(", ", key.FromColumns), string.Join(", ", key.ToColumns),
+            }));
+
+        if (details.Definition is { } definition)
+        {
+            // A routine is its source; for a view the columns come first, as for a table.
+            tabs.Insert(item.Kind == SchemaObjectKind.View ? tabs.Count : 0, new DefinitionTabViewModel(definition, Connection.Platform));
+        }
+        else if (item.Kind != SchemaObjectKind.Table)
+        {
+            Messages.Add(ExecutionMessage.Warning($"The server did not return the source of {qualified}: it may be encrypted or dropped, or you may lack permission to see it."));
+        }
+        else if (tabs.Count == 0)
+        {
+            Messages.Add(ExecutionMessage.Warning($"The server returned nothing for {qualified}: it may have been dropped, or you may lack permission to see it."));
+        }
+
+        RemoveResultTabs();
+        foreach (var tab in tabs)
+        {
+            OutputTabs.Add(tab);
+        }
+
+        if (tabs.Count > 0)
+        {
+            Messages.Add(ExecutionMessage.Info($"Described {qualified}."));
+        }
+
+        SelectedOutputTab = tabs.FirstOrDefault() ?? Messages;
+
+        void AddGrid(string title, string[] headers, IEnumerable<object?[]> rows)
+        {
+            var result = new ResultSet(tabs.Count, [.. headers.Select((header, ordinal) => new ResultColumn(ordinal, header, "text", typeof(string)))]);
+            foreach (var row in rows)
+            {
+                // Blank rather than <null>: these cells mean "none", not a null value.
+                result.AppendRow([.. row.Select(value => value ?? string.Empty)]);
+            }
+
+            result.MarkComplete();
+            if (result.RowCount > 0)
+            {
+                var tab = new ResultTabViewModel(result, title);
+                tab.Sync();
+                tabs.Add(tab);
+            }
+        }
+    }
+
     private void RemovePlanTabs()
     {
         for (var index = OutputTabs.Count - 1; index >= 0; index--)
@@ -488,7 +613,7 @@ public sealed partial class QueryDocumentViewModel : DocumentViewModel
     {
         for (var index = OutputTabs.Count - 1; index >= 0; index--)
         {
-            if (OutputTabs[index] is ResultTabViewModel)
+            if (OutputTabs[index] is ResultTabViewModel or DefinitionTabViewModel)
             {
                 OutputTabs.RemoveAt(index);
             }

@@ -7,6 +7,9 @@
   <StreamGeometry x:Key="IconSchema">M2,2 L7,2 L7,7 L2,7 Z M3,3 L3,6 L6,6 L6,3 Z M9,9 L14,9 L14,14 L9,14 Z M10,10 L10,13 L13,13 L13,10 Z M4,7 L5,7 L5,11 L9,11 L9,12 L4,12 Z</StreamGeometry>
   <StreamGeometry x:Key="IconTable">M1.5,2.5 L14.5,2.5 L14.5,13.5 L1.5,13.5 Z M2.5,6 L2.5,9 L7.5,9 L7.5,6 Z M8.5,6 L8.5,9 L13.5,9 L13.5,6 Z M2.5,10 L2.5,12.5 L7.5,12.5 L7.5,10 Z M8.5,10 L8.5,12.5 L13.5,12.5 L13.5,10 Z</StreamGeometry>
   <StreamGeometry x:Key="IconColumn">M5,1.5 L11,1.5 L11,14.5 L5,14.5 Z M6,2.5 L6,13.5 L10,13.5 L10,2.5 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconIndex">M2,3 L9,3 L9,4 L2,4 Z M2,6 L7.5,6 L7.5,7 L2,7 Z M2,9 L6,9 L6,10 L2,10 Z M2,12 L4.5,12 L4.5,13 L2,13 Z M11.5,3 L12.5,3 L12.5,11.1 L14,9.6 L14.7,10.3 L12,13 L9.3,10.3 L10,9.6 L11.5,11.1 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconKey">M5,4.5 A3.5,3.5 0 1 1 4.99,4.5 Z M5,5.5 A2.5,2.5 0 1 0 5.01,5.5 Z M8.4,7.5 L14.5,7.5 L14.5,10.5 L13.5,10.5 L13.5,8.5 L12,8.5 L12,10 L11,10 L11,8.5 L8.4,8.5 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconConstraint">M2,2 L14,2 L14,14 L2,14 Z M3,3 L3,13 L13,13 L13,3 Z M4.7,8 L5.4,7.3 L7.2,9.1 L10.6,5.7 L11.3,6.4 L7.2,10.5 Z</StreamGeometry>
   <StreamGeometry x:Key="IconRun">M4,2 L13,8 L4,14 Z</StreamGeometry>
   <StreamGeometry x:Key="IconStop">M3,3 L13,3 L13,13 L3,13 Z</StreamGeometry>
   <StreamGeometry x:Key="IconAdd">M7.5,2 L8.5,2 L8.5,7.5 L14,7.5 L14,8.5 L8.5,8.5 L8.5,14 L7.5,14 L7.5,8.5 L2,8.5 L2,7.5 L7.5,7.5 Z</StreamGeometry>

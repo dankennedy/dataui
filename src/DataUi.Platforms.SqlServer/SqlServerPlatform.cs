@@ -73,20 +73,104 @@ public sealed class SqlServerPlatform(IAccessTokenSource tokens) : DatabasePlatf
         WHERE pt.is_ms_shipped = 0
         """;
 
-    protected override string ColumnsSql =>
+    // The display type of sys.columns AS c with sys.types AS t.
+    private const string TypeNameSql =
         """
+        CASE
+            WHEN t.name IN ('varchar', 'char', 'varbinary', 'binary')
+                THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
+            WHEN t.name IN ('nvarchar', 'nchar')
+                THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
+            WHEN t.name IN ('decimal', 'numeric')
+                THEN t.name + '(' + CAST(c.precision AS varchar(3)) + ',' + CAST(c.scale AS varchar(3)) + ')'
+            WHEN t.name IN ('datetime2', 'time', 'datetimeoffset')
+                THEN t.name + '(' + CAST(c.scale AS varchar(3)) + ')'
+            ELSE t.name
+        END
+        """;
+
+    protected override string TableItemsSql =>
+        """
+        SELECT s.name, o.name, 'I', i.name,
+               CASE WHEN i.is_unique = 1 THEN 'unique ' ELSE '' END + LOWER(i.type_desc COLLATE DATABASE_DEFAULT),
+               c.name + CASE WHEN ic.is_descending_key = 1 THEN ' DESC' ELSE '' END, NULL,
+               CAST(ISNULL(ic.is_included_column, 0) AS int), ISNULL(ic.key_ordinal * 10000 + ic.index_column_id, 0), NULL,
+               'where ' + i.filter_definition
+        FROM sys.indexes AS i
+        JOIN sys.objects AS o ON o.object_id = i.object_id
+        JOIN sys.schemas AS s ON s.schema_id = o.schema_id
+        LEFT JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+             AND (ic.key_ordinal > 0 OR ic.is_included_column = 1)
+        LEFT JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE o.is_ms_shipped = 0 AND o.type IN ('U', 'V') AND i.type > 0 AND i.is_hypothetical = 0
+          AND (@table IS NULL OR (s.name = @schema AND o.name = @table))
+        UNION ALL
+        SELECT s.name, t.name, CASE k.type WHEN 'PK' THEN 'P' ELSE 'U' END, k.name,
+               CASE k.type WHEN 'PK' THEN 'primary key' ELSE 'unique key' END,
+               c.name + CASE WHEN ic.is_descending_key = 1 THEN ' DESC' ELSE '' END, NULL, 0, ic.key_ordinal, NULL, NULL
+        FROM sys.key_constraints AS k
+        JOIN sys.tables AS t ON t.object_id = k.parent_object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        JOIN sys.index_columns AS ic ON ic.object_id = k.parent_object_id AND ic.index_id = k.unique_index_id AND ic.key_ordinal > 0
+        JOIN sys.columns AS c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE t.is_ms_shipped = 0 AND (@table IS NULL OR (s.name = @schema AND t.name = @table))
+        UNION ALL
+        SELECT s.name, t.name, 'F', fk.name, 'foreign key', pc.name, rc.name, 0, fkc.constraint_column_id, rs.name + '.' + rt.name,
+               CASE WHEN fk.delete_referential_action = 0 THEN ''
+                    ELSE 'on delete ' + LOWER(REPLACE(fk.delete_referential_action_desc COLLATE DATABASE_DEFAULT, '_', ' ')) + ' ' END
+               + CASE WHEN fk.update_referential_action = 0 THEN ''
+                      ELSE 'on update ' + LOWER(REPLACE(fk.update_referential_action_desc COLLATE DATABASE_DEFAULT, '_', ' ')) + ' ' END
+               + CASE WHEN fk.is_disabled = 1 THEN 'disabled' WHEN fk.is_not_trusted = 1 THEN 'not trusted' ELSE '' END
+        FROM sys.foreign_keys AS fk
+        JOIN sys.foreign_key_columns AS fkc ON fkc.constraint_object_id = fk.object_id
+        JOIN sys.tables AS t ON t.object_id = fk.parent_object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        JOIN sys.columns AS pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+        JOIN sys.tables AS rt ON rt.object_id = fk.referenced_object_id
+        JOIN sys.schemas AS rs ON rs.schema_id = rt.schema_id
+        JOIN sys.columns AS rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id
+        WHERE t.is_ms_shipped = 0 AND (@table IS NULL OR (s.name = @schema AND t.name = @table))
+        UNION ALL
+        SELECT s.name, t.name, 'C', k.name, 'check', c.name, NULL, 0, 0, NULL,
+               k.definition + CASE WHEN k.is_disabled = 1 THEN ' disabled' WHEN k.is_not_trusted = 1 THEN ' not trusted' ELSE '' END
+        FROM sys.check_constraints AS k
+        JOIN sys.tables AS t ON t.object_id = k.parent_object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        LEFT JOIN sys.columns AS c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
+        WHERE t.is_ms_shipped = 0 AND (@table IS NULL OR (s.name = @schema AND t.name = @table))
+        UNION ALL
+        SELECT s.name, t.name, 'D', k.name, 'default', c.name, NULL, 0, 0, NULL, k.definition
+        FROM sys.default_constraints AS k
+        JOIN sys.tables AS t ON t.object_id = k.parent_object_id
+        JOIN sys.schemas AS s ON s.schema_id = t.schema_id
+        JOIN sys.columns AS c ON c.object_id = k.parent_object_id AND c.column_id = k.parent_column_id
+        WHERE t.is_ms_shipped = 0 AND (@table IS NULL OR (s.name = @schema AND t.name = @table))
+        """;
+
+    protected override string ColumnDetailsSql =>
+        $$"""
+        SELECT c.name,
+               {{TypeNameSql}},
+               c.is_nullable, dc.definition,
+               CASE WHEN ic.column_id IS NOT NULL
+                    THEN 'identity(' + CAST(ic.seed_value AS varchar(40)) + ',' + CAST(ic.increment_value AS varchar(40)) + ')'
+                    WHEN cc.column_id IS NOT NULL
+                    THEN 'computed ' + cc.definition + CASE WHEN cc.is_persisted = 1 THEN ' persisted' ELSE '' END
+                    WHEN c.is_rowguidcol = 1 THEN 'rowguidcol' END,
+               c.collation_name
+        FROM sys.columns AS c
+        JOIN sys.types AS t ON t.user_type_id = c.user_type_id
+        LEFT JOIN sys.identity_columns AS ic ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+        LEFT JOIN sys.computed_columns AS cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
+        LEFT JOIN sys.default_constraints AS dc ON dc.object_id = c.default_object_id
+        WHERE c.object_id = OBJECT_ID(QUOTENAME(@schema) + N'.' + QUOTENAME(@table))
+        ORDER BY c.column_id
+        """;
+
+    protected override string ColumnsSql =>
+        $$"""
         SELECT s.name, o.name, c.name,
-               CASE
-                   WHEN t.name IN ('varchar', 'char', 'varbinary', 'binary')
-                       THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length AS varchar(10)) END + ')'
-                   WHEN t.name IN ('nvarchar', 'nchar')
-                       THEN t.name + '(' + CASE WHEN c.max_length = -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(10)) END + ')'
-                   WHEN t.name IN ('decimal', 'numeric')
-                       THEN t.name + '(' + CAST(c.precision AS varchar(3)) + ',' + CAST(c.scale AS varchar(3)) + ')'
-                   WHEN t.name IN ('datetime2', 'time', 'datetimeoffset')
-                       THEN t.name + '(' + CAST(c.scale AS varchar(3)) + ')'
-                   ELSE t.name
-               END,
+               {{TypeNameSql}},
                c.is_nullable, c.column_id
         FROM sys.columns AS c
         JOIN sys.objects AS o ON o.object_id = c.object_id

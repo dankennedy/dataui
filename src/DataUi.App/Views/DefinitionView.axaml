@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DataUi.App.ViewModels"
+             xmlns:ae="using:AvaloniaEdit"
+             x:Class="DataUi.App.Views.DefinitionView"
+             x:DataType="vm:DefinitionTabViewModel">
+  <ae:TextEditor x:Name="Viewer"
+                 Document="{Binding Document}"
+                 IsReadOnly="True"
+                 ShowLineNumbers="True"
+                 FontFamily="{StaticResource CodeFontFamily}"
+                 FontSize="13"
+                 HorizontalScrollBarVisibility="Auto"
+                 VerticalScrollBarVisibility="Auto" />
+</UserControl>

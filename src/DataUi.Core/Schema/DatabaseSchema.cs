@@ -39,6 +39,12 @@ public sealed record DatabaseSchema(string Database, IReadOnlyList<SchemaObject>
 {
     /// <summary>Declared foreign keys.</summary>
     public IReadOnlyList<SchemaRelationship> Relationships { get; init; } = [];
+
+    /// <summary>Indexes, keys and constraints of every table.</summary>
+    public IReadOnlyList<TableItem> TableItems { get; init; } = [];
+
+    public IEnumerable<TableItem> ItemsOf(SchemaObject schemaObject) =>
+        TableItems.Where(item => item.Table == schemaObject.Name && item.Schema == schemaObject.Schema);
 }
 
 /// <summary>The databases visible on a connection, as loaded from the server or the local cache.</summary>
