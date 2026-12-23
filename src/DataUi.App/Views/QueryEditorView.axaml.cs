@@ -10,6 +10,7 @@ using DataUi.App.ViewModels;
 using DataUi.App.Views.Highlighting;
 using DataUi.Core.Completion;
 using DataUi.Core.Formatting;
+using DataUi.Core.Schema;
 using TextMateSharp.Grammars;
 
 namespace DataUi.App.Views;
@@ -271,6 +272,12 @@ public sealed partial class QueryEditorView : UserControl
             UpdateHelp();
             e.Handled = true;
         }
+        else if (e.Key == Key.F1 && e.KeyModifiers == KeyModifiers.Alt)
+        {
+            swallowNextTextInput = false;
+            DescribeCurrent();
+            e.Handled = true;
+        }
         else if (e.KeyModifiers == KeyModifiers.Control && (e.PhysicalKey == PhysicalKey.C || e.Key == Key.C)
             && DataContext is QueryDocumentViewModel { IsExecuting: true } document)
         {
@@ -455,6 +462,24 @@ public sealed partial class QueryEditorView : UserControl
         else
         {
             Editor.CaretOffset = Math.Min(Editor.CaretOffset, Editor.Document.TextLength);
+        }
+    }
+
+    // Alt+F1 describes the highlighted object, as in SSMS, or the one at the caret.
+    private void DescribeCurrent()
+    {
+        if (DataContext is not QueryDocumentViewModel document)
+        {
+            return;
+        }
+
+        var line = Editor.Document.GetLineByOffset(Editor.CaretOffset);
+        var name = Editor.SelectionLength > 0
+            ? ObjectName.Parse(Editor.SelectedText)
+            : ObjectName.At(Editor.Document.GetText(line), Editor.CaretOffset - line.Offset);
+        if (document.DescribeCommand.CanExecute(name))
+        {
+            document.DescribeCommand.Execute(name);
         }
     }
 

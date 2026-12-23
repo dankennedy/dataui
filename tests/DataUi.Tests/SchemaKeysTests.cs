@@ -28,6 +28,8 @@ public sealed class SchemaKeysTests
             .Should().BeEquivalentTo([("k_child", "pa,pb", "k_parent", "a,b"), ("k_note", "customer", "customer", "customer_id")]);
 
         var cached = (await environment.Store.GetSchemaAsync(environment.SampleProfile.Id, "main"))!;
+        schema.TableItems.Should().Contain(new TableItem(null, "k_child", "k_child#0", TableItemKind.ForeignKey, "foreign key", "pa, pb", "references k_parent (a, b)"));
+        cached.TableItems.Should().BeEquivalentTo(schema.TableItems);
         cached.Relationships.Should().BeEquivalentTo(schema.Relationships, "the cache keeps keys and relationships");
         cached.Objects.Single(item => item.Name == "k_parent").Columns.Count(column => column.IsPrimaryKey).Should().Be(2);
     }

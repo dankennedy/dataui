@@ -6,6 +6,20 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-23: Table indexes, keys and constraints; Alt+F1
+
+- **Owner asked** for index, key and constraint folders under a table, and SSMS-style Alt+F1.
+- **Built** on `feat/object-details` (unmerged): one table-items query and one column-details query
+  per platform, a cache table for the items, the explorer folders, and the Alt+F1 output tabs.
+- **Real-engine findings:** `sp_helptext` refuses tables; SSMS's Alt+F1 is `sp_help`. SQL Server
+  records the column of a single-column check even when it is written as a table constraint.
+- **Tests:** object details on SQL Server 2022, PostgreSQL 17 and MySQL 8.4 containers; name
+  parsing, tree and Alt+F1 tests on SQLite.
+- **Advisory fix:** GHSA-jhxf-6qff-p2jg broke the build (NU1903) through SqlClient's dependency and
+  also covers the .NET 11.0.0 runtime; the package and the SDK pin were both raised.
+- **Release:** `v0.3.0` tagged from the branch at the owner's request.
+- **Next:** merge the branch to `main`; owner tries Alt+F1 in a real window.
+
 ## 2026-12-04: Explorer folders and filter, execution plans with an AI brief
 
 - **Owner asked** for three additions that keep the app simple: telling procedures from functions

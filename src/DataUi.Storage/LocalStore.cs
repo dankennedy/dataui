@@ -89,7 +89,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
     {
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var table in new[] { "cached_column", "cached_object", "cached_schema", "cached_database_list", "connection" })
+        foreach (var table in new[] { "cached_table_item", "cached_relationship", "cached_column", "cached_object", "cached_schema", "cached_database_list", "connection" })
         {
             var keyColumn = table == "connection" ? "id" : "connection_id";
             await using var command = Command(connection, $"DELETE FROM {table} WHERE {keyColumn} = $id", transaction);
@@ -217,7 +217,26 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
             }
         }
 
-        return new DatabaseSchema(database, objects, loadedAt) { Relationships = relationships };
+        var tableItems = new List<TableItem>();
+        await using (var command = Command(
+            connection,
+            """
+            SELECT schema_name, table_name, name, kind, type, columns, detail FROM cached_table_item
+            WHERE connection_id = $id AND database = $db ORDER BY kind, name COLLATE NOCASE
+            """))
+        {
+            command.Parameters.AddWithValue("$id", Key(connectionId));
+            command.Parameters.AddWithValue("$db", database);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                tableItems.Add(new TableItem(
+                    NullIfNoSchema(reader.GetString(0)), reader.GetString(1), reader.GetString(2), (TableItemKind)reader.GetInt32(3),
+                    reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
+            }
+        }
+
+        return new DatabaseSchema(database, objects, loadedAt) { Relationships = relationships, TableItems = tableItems };
     }
 
     private static string? NullIfNoSchema(string schema) => schema == NoSchema ? null : schema;
@@ -229,7 +248,7 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
-        foreach (var table in new[] { "cached_relationship", "cached_column", "cached_object", "cached_schema" })
+        foreach (var table in new[] { "cached_table_item", "cached_relationship", "cached_column", "cached_object", "cached_schema" })
         {
             await using var delete = Command(connection, $"DELETE FROM {table} WHERE connection_id = $id AND database = $db", transaction);
             delete.Parameters.AddWithValue("$id", id);
@@ -320,6 +339,34 @@ public sealed class LocalStore : IConnectionStore, ISchemaCache, IQueryHistorySt
             toTable.Value = relationship.ToTable;
             toColumns.Value = JsonSerializer.Serialize([.. relationship.ToColumns], StoreJsonContext.Default.StringArray);
             await insertRelationship.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var insertItem = Command(
+            connection,
+            """
+            INSERT OR REPLACE INTO cached_table_item (connection_id, database, schema_name, table_name, kind, name, type, columns, detail)
+            VALUES ($id, $db, $schema, $table, $kind, $name, $type, $columns, $detail)
+            """,
+            transaction);
+        insertItem.Parameters.AddWithValue("$id", id);
+        insertItem.Parameters.AddWithValue("$db", schema.Database);
+        var itemSchema = insertItem.Parameters.Add("$schema", SqliteType.Text);
+        var itemTable = insertItem.Parameters.Add("$table", SqliteType.Text);
+        var itemKind = insertItem.Parameters.Add("$kind", SqliteType.Integer);
+        var itemName = insertItem.Parameters.Add("$name", SqliteType.Text);
+        var itemType = insertItem.Parameters.Add("$type", SqliteType.Text);
+        var itemColumns = insertItem.Parameters.Add("$columns", SqliteType.Text);
+        var itemDetail = insertItem.Parameters.Add("$detail", SqliteType.Text);
+        foreach (var item in schema.TableItems)
+        {
+            itemSchema.Value = item.Schema ?? NoSchema;
+            itemTable.Value = item.Table;
+            itemKind.Value = (int)item.Kind;
+            itemName.Value = item.Name;
+            itemType.Value = item.Type;
+            itemColumns.Value = item.Columns;
+            itemDetail.Value = item.Detail ?? (object)DBNull.Value;
+            await insertItem.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);

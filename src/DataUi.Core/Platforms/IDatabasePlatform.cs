@@ -49,6 +49,12 @@ public interface IDatabasePlatform
     /// <summary>The current database's declared foreign keys.</summary>
     Task<IReadOnlyList<SchemaRelationship>> GetRelationshipsAsync(DbConnection connection, CancellationToken cancellationToken);
 
+    /// <summary>The indexes, keys and constraints of every table in the connection's current database.</summary>
+    Task<IReadOnlyList<TableItem>> GetTableItemsAsync(DbConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>Describes one object of the connection's current database from the server's catalog.</summary>
+    Task<ObjectDetails> DescribeAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken);
+
     /// <summary>
     /// The source of a view or routine in the connection's current database, as a script that
     /// recreates it; null when the server will not show it (encrypted, or no permission). Overloaded

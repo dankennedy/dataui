@@ -89,6 +89,45 @@ public sealed class SqlitePlatform : DatabasePlatformBase
         WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\'
         """;
 
+    // SQLite reports check constraints only inside the table's own CREATE statement, so none are
+    // listed, and primary and foreign keys have no name to report.
+    protected override string TableItemsSql =>
+        """
+        SELECT NULL, m.name, 'I', i.name, CASE i."unique" WHEN 1 THEN 'unique index' ELSE 'index' END,
+               coalesce(c.name, '(expression)') || CASE c."desc" WHEN 1 THEN ' DESC' ELSE '' END, NULL, 0, c.seqno, NULL,
+               CASE i.partial WHEN 1 THEN 'partial' END
+        FROM sqlite_schema AS m
+        JOIN pragma_index_list(m.name) AS i
+        JOIN pragma_index_xinfo(i.name) AS c ON c."key" = 1
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (@table IS NULL OR m.name = @table)
+        UNION ALL
+        SELECT NULL, m.name, 'P', 'PRIMARY KEY', 'primary key', p.name, NULL, 0, p.pk, NULL, NULL
+        FROM sqlite_schema AS m
+        JOIN pragma_table_info(m.name) AS p ON p.pk > 0
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (@table IS NULL OR m.name = @table)
+        UNION ALL
+        SELECT NULL, m.name, 'U', i.name, 'unique key', c.name, NULL, 0, c.seqno, NULL, NULL
+        FROM sqlite_schema AS m
+        JOIN pragma_index_list(m.name) AS i ON i.origin = 'u'
+        JOIN pragma_index_info(i.name) AS c
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (@table IS NULL OR m.name = @table)
+        UNION ALL
+        SELECT NULL, m.name, 'F', m.name || '#' || f.id, 'foreign key', f."from",
+               coalesce(f."to", (SELECT t.name FROM pragma_table_info(f."table") AS t WHERE t.pk = f.seq + 1)), 0, f.seq, f."table",
+               CASE f.on_delete WHEN 'NO ACTION' THEN '' ELSE 'on delete ' || lower(f.on_delete) || ' ' END
+               || CASE f.on_update WHEN 'NO ACTION' THEN '' ELSE 'on update ' || lower(f.on_update) || ' ' END
+        FROM sqlite_schema AS m
+        JOIN pragma_foreign_key_list(m.name) AS f
+        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\_%' ESCAPE '\' AND (@table IS NULL OR m.name = @table)
+        """;
+
+    protected override string ColumnDetailsSql =>
+        """
+        SELECT name, type, CASE "notnull" WHEN 0 THEN 1 ELSE 0 END, dflt_value,
+               CASE hidden WHEN 2 THEN 'generated virtual' WHEN 3 THEN 'generated stored' END, NULL
+        FROM pragma_table_xinfo(@table) WHERE hidden <> 1 ORDER BY cid
+        """;
+
     public override async Task<DbConnection> OpenAsync(
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken)
     {

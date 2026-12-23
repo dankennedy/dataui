@@ -857,6 +857,112 @@ public sealed class MainWindowTests
         window.Close();
     }
 
+    private static async Task AddDetailTablesAsync(TestEnvironment environment)
+    {
+        await using var connection = await environment.Connections.OpenAsync(environment.SampleProfile, "main", CancellationToken.None);
+        await using var create = connection.CreateCommand();
+        create.CommandText =
+            """
+            CREATE TABLE parcel (
+                parcel_id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, weight REAL DEFAULT 1.5,
+                customer_id INTEGER REFERENCES customer (customer_id) ON DELETE CASCADE);
+            CREATE INDEX ix_parcel_weight ON parcel (weight DESC, code);
+            """;
+        await create.ExecuteNonQueryAsync();
+    }
+
+    [AvaloniaFact]
+    public async Task A_table_shows_folders_for_its_indexes_and_keys_before_its_columns()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        await AddDetailTablesAsync(environment);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        var database = await ExpandToDatabaseAsync(viewModel);
+        database.IsExpanded = true;
+        await WaitUntil(() => Objects(database).Count == 4);
+        var parcel = Objects(database).Single(node => node.Name == "parcel");
+
+        parcel.IsExpanded = true;
+
+        parcel.Children.Select(node => (node.Name, node.Kind)).Should().Equal(
+            ("Indexes", ExplorerNodeKind.TableItemGroup),
+            ("Keys", ExplorerNodeKind.TableItemGroup),
+            ("parcel_id", ExplorerNodeKind.Column),
+            ("code", ExplorerNodeKind.Column),
+            ("weight", ExplorerNodeKind.Column),
+            ("customer_id", ExplorerNodeKind.Column));
+        parcel.Children[0].IsExpanded = true;
+        parcel.Children[1].IsExpanded = true;
+        parcel.Children[0].Children.Select(node => (node.Name, node.Badge)).Should().Contain(("ix_parcel_weight", "index (weight DESC, code)"));
+        parcel.Children[1].Children.Select(node => node.Badge).Should().Equal(
+            "primary key (parcel_id)", "unique key (code)", "foreign key (customer_id)");
+        parcel.Children[1].Children[2].ToolTip.Should().Be("foreign key (customer_id) references customer (customer_id) on delete cascade");
+        SaveFrame(window, "main-window-table-items.png");
+
+        // The folders and what is in them stay open across a refresh, and visible under a filter.
+        await database.RefreshAsync();
+        parcel = Objects(database).Single(node => node.Name == "parcel");
+        parcel.Children[0].IsExpanded.Should().BeTrue();
+        viewModel.Explorer.FilterText = "parcel";
+        await viewModel.Explorer.FilterApplied;
+        parcel.SelfAndLoadedDescendants().Should().OnlyContain(node => node.IsVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Alt_F1_describes_the_highlighted_table_and_shows_the_source_of_a_view()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var (window, viewModel) = await ShowMainWindowAsync(environment);
+        viewModel.Explorer.SelectedNode = await ExpandToDatabaseAsync(viewModel);
+        viewModel.OpenConsoleCommand.Execute(null);
+        var document = viewModel.SelectedConsole!;
+        await document.DatabasesLoaded;
+        Dispatcher.UIThread.RunJobs();
+
+        // Cache the schema first, so finding the new table needs the one re-read.
+        (await document.GetCompletionSchemaAsync())!.Objects.Should().HaveCount(3);
+        await AddDetailTablesAsync(environment);
+        var editor = window.GetVisualDescendants().OfType<TextEditor>().Single();
+        editor.Text = "select * from PARCEL p join order_summary s on 1 = 1 join customer c on 1 = 1";
+        editor.TextArea.Focus();
+        editor.Select(editor.Text.IndexOf("PARCEL", StringComparison.Ordinal), 6);
+        window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.Alt);
+        await WaitUntil(() => !document.IsExecuting);
+
+        document.IsHelpOpen.Should().BeFalse("plain F1 opens help, not Alt+F1");
+        document.OutputTabs.Skip(1).Select(tab => tab.Header).Should().Equal("Columns (4)", "Indexes (2)", "Keys (3)");
+        document.SelectedOutputTab.Should().Be(document.OutputTabs[1]);
+        var columns = ((ResultTabViewModel)document.OutputTabs[1]).Result;
+        columns.GetRow(2).Should().Equal("weight", "REAL", "yes", "1.5", "", "");
+        ((ResultTabViewModel)document.OutputTabs[3]).Result.GetRow(2).Should().Equal(
+            "parcel#0", "foreign key", "customer_id", "references customer (customer_id) on delete cascade");
+        SaveFrame(window, "main-window-describe-table.png");
+
+        // With nothing highlighted, the name at the caret counts.
+        async Task DescribeAt(string text)
+        {
+            editor.SelectionLength = 0;
+            editor.CaretOffset = editor.Text.IndexOf(text, StringComparison.Ordinal) + 2;
+            window.KeyPressQwerty(PhysicalKey.F1, RawInputModifiers.Alt);
+            await WaitUntil(() => !document.IsExecuting);
+        }
+
+        await DescribeAt("customer c");
+        document.OutputTabs[^1].Header.Should().Be("Referenced by (1)");
+
+        await DescribeAt("order_summary");
+        document.OutputTabs.Skip(1).Select(tab => tab.Header).Should().Equal("Columns (2)", "Definition");
+        document.OutputTabs[2].Should().BeOfType<DefinitionTabViewModel>().Which.Document.Text.Should().StartWith("CREATE VIEW order_summary");
+        document.SelectedOutputTab = document.OutputTabs[2];
+        SaveFrame(window, "main-window-describe-view.png");
+
+        await DescribeAt("select");
+        document.SelectedOutputTab.Should().Be(document.Messages);
+        document.Messages.Messages[^1].Text.Should().Be("No table, view, procedure or function named select was found in main.");
+        window.Close();
+    }
+
     [AvaloniaFact]
     public async Task Connections_export_without_secrets_and_import_into_another_machine()
     {

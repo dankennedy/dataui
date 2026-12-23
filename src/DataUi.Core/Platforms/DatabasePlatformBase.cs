@@ -155,6 +155,24 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
     /// </summary>
     protected abstract string ForeignKeysSql { get; }
 
+    /// <summary>
+    /// Lists indexes, keys and constraints, one row per column of each (one row with a null column
+    /// when it has none), for the table given by the parameters <c>@schema</c> and <c>@table</c>, or
+    /// for every table when <c>@table</c> is null. Columns, in order: schema (nullable), table, kind
+    /// code, name, type in words, column (nullable), referenced column (nullable), is an included
+    /// column (0/1), position, referenced table (nullable), detail (nullable). Kind codes: <c>I</c>
+    /// index, <c>P</c> primary key, <c>U</c> unique key, <c>F</c> foreign key, <c>C</c> check,
+    /// <c>D</c> default, <c>X</c> exclusion.
+    /// </summary>
+    protected abstract string TableItemsSql { get; }
+
+    /// <summary>
+    /// Lists the columns of the object given by the parameters <c>@schema</c> and <c>@table</c>, in
+    /// order: name, display type, is nullable (bool or 0/1), default (nullable), identity or
+    /// computed expression (nullable), collation (nullable).
+    /// </summary>
+    protected abstract string ColumnDetailsSql { get; }
+
     public abstract Task<DbConnection> OpenAsync(
         ConnectionProfile profile, string? database, string? password, CancellationToken cancellationToken);
 
@@ -284,6 +302,100 @@ public abstract class DatabasePlatformBase : IDatabasePlatform
                     key.Key.Name, key.Key.Schema, key.Key.Table, [.. ordered.Select(row => row.Column)],
                     ordered[0].ToSchema, ordered[0].ToTable, [.. ordered.Select(row => row.ToColumn)]);
             })];
+    }
+
+    public Task<IReadOnlyList<TableItem>> GetTableItemsAsync(DbConnection connection, CancellationToken cancellationToken) =>
+        ReadTableItemsAsync(connection, null, null, cancellationToken);
+
+    public async Task<ObjectDetails> DescribeAsync(DbConnection connection, SchemaObject schemaObject, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(schemaObject);
+        var columns = new List<ColumnDetail>();
+        if (schemaObject.Kind is SchemaObjectKind.Table or SchemaObjectKind.View or SchemaObjectKind.TableFunction)
+        {
+            await using var command = CreateCommand(connection, ColumnDetailsSql);
+            AddParameter(command, "@schema", schemaObject.Schema);
+            AddParameter(command, "@table", schemaObject.Name);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                columns.Add(new ColumnDetail(
+                    reader.GetString(0),
+                    NullableString(reader, 1) ?? string.Empty,
+                    Convert.ToBoolean(reader.GetValue(2), System.Globalization.CultureInfo.InvariantCulture),
+                    NullableString(reader, 3),
+                    NullableString(reader, 4),
+                    NullableString(reader, 5)));
+            }
+        }
+
+        var items = schemaObject.Kind is SchemaObjectKind.Table or SchemaObjectKind.View
+            ? await ReadTableItemsAsync(connection, schemaObject.Schema, schemaObject.Name, cancellationToken).ConfigureAwait(false)
+            : [];
+        IReadOnlyList<SchemaRelationship> referencedBy = schemaObject.Kind == SchemaObjectKind.Table
+            ? [.. (await GetRelationshipsAsync(connection, cancellationToken).ConfigureAwait(false))
+                .Where(key => string.Equals(key.ToTable, schemaObject.Name, StringComparison.OrdinalIgnoreCase) && key.ToSchema == schemaObject.Schema)]
+            : [];
+        var definition = schemaObject.Kind == SchemaObjectKind.Table
+            ? null
+            : await GetDefinitionAsync(connection, schemaObject, cancellationToken).ConfigureAwait(false);
+        return new ObjectDetails(columns, items, referencedBy, definition);
+    }
+
+    private async Task<IReadOnlyList<TableItem>> ReadTableItemsAsync(
+        DbConnection connection, string? schema, string? table, CancellationToken cancellationToken)
+    {
+        var rows = new List<(string? Schema, string Table, string Code, string Name, string Type, string? Column, string? ToColumn, bool Included, long Position, string? ToTable, string? Detail)>();
+        await using (var command = CreateCommand(connection, TableItemsSql))
+        {
+            AddParameter(command, "@schema", schema);
+            AddParameter(command, "@table", table);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                rows.Add((
+                    NullableString(reader, 0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+                    NullableString(reader, 5), NullableString(reader, 6),
+                    Convert.ToBoolean(reader.GetValue(7), System.Globalization.CultureInfo.InvariantCulture),
+                    Convert.ToInt64(reader.GetValue(8), System.Globalization.CultureInfo.InvariantCulture),
+                    NullableString(reader, 9), NullableString(reader, 10)));
+            }
+        }
+
+        return [.. rows
+            .GroupBy(row => (row.Schema, row.Table, row.Code, row.Name))
+            .Select(item =>
+            {
+                var first = item.First();
+                var ordered = item.OrderBy(row => row.Position).ToList();
+                var included = Join(ordered.Where(row => row.Included).Select(row => row.Column));
+                string?[] details =
+                [
+                    first.ToTable is null ? null : $"references {first.ToTable} ({Join(ordered.Select(row => row.ToColumn))})",
+                    included.Length == 0 ? null : $"include ({included})",
+                    first.Detail?.Trim(),
+                ];
+                var detail = string.Join(' ', details.Where(part => !string.IsNullOrEmpty(part)));
+                return new TableItem(
+                    item.Key.Schema, item.Key.Table, item.Key.Name, KindOf(item.Key.Code), first.Type,
+                    Join(ordered.Where(row => !row.Included).Select(row => row.Column)), detail.Length == 0 ? null : detail);
+            })
+            .OrderBy(item => item.Kind)
+            .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)];
+
+        static string Join(IEnumerable<string?> columns) => string.Join(", ", columns.OfType<string>());
+
+        static TableItemKind KindOf(string code) => code switch
+        {
+            "I" => TableItemKind.Index,
+            "P" => TableItemKind.PrimaryKey,
+            "U" => TableItemKind.UniqueKey,
+            "F" => TableItemKind.ForeignKey,
+            "C" => TableItemKind.Check,
+            "D" => TableItemKind.Default,
+            "X" => TableItemKind.Exclusion,
+            _ => throw new InvalidOperationException($"Unknown table item code '{code}'."),
+        };
     }
 
     public virtual IDisposable SubscribeToMessages(DbConnection connection, Action<ExecutionMessage> onMessage) =>

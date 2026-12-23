@@ -3,7 +3,7 @@
 Machine-portable state of play for humans and agents. Update whenever it changes; use absolute
 dates.
 
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-23
 
 ## ▶ Start here
 
@@ -54,6 +54,9 @@ dates.
   - Explorer folders by kind under each schema: Tables, Views, Procedures, Functions, Table
     functions. A filter box searches the cached schemas by name (`schema.name` too) without
     connecting. Measured on 10,000 tables: at most 31 ms per pass plus 51 ms of layout.
+  - Tables show Indexes, Keys and Constraints folders before their columns. Alt+F1 describes the
+    highlighted object live from the server, modelled on SSMS's `sp_help` / `sp_helptext`.
+    SQLite check constraints are not listed (it exposes them only in the CREATE statement).
   - Execution plans (decision 0020): Ctrl+L estimated, Ctrl+Shift+L actual (asks before SQL that
     changes data), on every platform (SQLite estimated only). The Plan tab shows findings from
     platform-neutral checks and the operator table. Copy for AI / Save for AI produce an
@@ -108,6 +111,8 @@ dates.
 
 ## Branches
 
+- `feat/object-details` (2026-12-23, tagged `v0.3.0` from the branch at the owner's request, not
+  merged to `main`): indexes, keys and constraints in the explorer, Alt+F1, and the advisory fix. Upgrading drops cached schemas, so each database is re-read on its next expand.
 - `main`: everything to date, through the diagram zoom controls (merged 2026-12-03, tagged
   `v0.1.1`).
 - Merged to `main` on 2026-12-04 at the owner's request, pushed and released as `v0.2.0` (release
@@ -135,6 +140,9 @@ dates.
 
 ## Environment notes
 
+- `Microsoft.Bcl.Cryptography` is referenced directly only to lift SqlClient 8.0.0 past
+  GHSA-jhxf-6qff-p2jg; the same advisory covers the .NET 11.0.0 runtime, so `global.json` asks for
+  SDK 11.0.101 or later (self-contained packages bundle the SDK's runtime).
 - Development so far on Windows 11 with .NET SDK 11.0.100; Docker inside WSL2 reached at
   `tcp://$WSL2VM:2375` by the integration tests.
 - The development machine's global NuGet config includes a private feed; this repo's `nuget.config` clears it.

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- .NET 11 SDK (`global.json` pins 11.0.100 and rolls forward within the feature band).
+- .NET 11 SDK (`global.json` pins 11.0.101 and rolls forward within the feature band).
 - Linux only: the usual Avalonia native dependencies (`libICE`, `libSM`, `libfontconfig`).
 
 Package sources are restricted to nuget.org by `nuget.config`.

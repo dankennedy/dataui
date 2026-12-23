@@ -111,3 +111,14 @@
 - Inline "605 ms" execution marker in the editor gutter for the statement that ran (as DataGrip).
 - Explorer: per-connection colour, production marker.
 - Remember splitter positions and open consoles across restarts.
+
+## Object details (implemented 2026-12-23)
+
+- A table in the explorer opens to Indexes, Keys (primary, unique, foreign) and Constraints (check,
+  default, exclusion) folders, then its columns. Empty folders are left out. The badge gives the
+  type and columns; the tooltip adds referenced columns, included columns, filter or expression.
+- Alt+F1 describes the highlighted name, or the name at the caret, modelled on `sp_help` and
+  `sp_helptext`. Tables open Columns, Indexes, Keys, Constraints and Referenced by tabs; routines
+  open a read-only Definition tab; views open Columns and Definition.
+- Details are read live on a separate connection. The cached schema only resolves the name, and is
+  re-read once when it does not know it.
