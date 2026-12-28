@@ -1,7 +1,7 @@
 # 0022: Cloudflare D1 over its REST API
 
-- **Status:** Proposed
-- **Date:** 2026-12-28
+- **Status:** Accepted
+- **Date:** 2026-12-28 (owner)
 
 ## Context
 

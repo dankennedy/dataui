@@ -18,8 +18,9 @@ dates.
 ## Where things are
 
 - **Platforms:** SQL Server / Azure SQL, PostgreSQL and MySQL, each with Entra interactive, Azure
-  CLI credential or username/password; SQLite. Cloudflare D1 (decision 0022, still proposed):
-  Wrangler login, API token or connection string; not yet tried against Cloudflare itself.
+  CLI credential or username/password; SQLite. Cloudflare D1 (decision 0022):
+  Wrangler login, API token or connection string. The owner confirmed the
+  API token against Cloudflare on 2026-12-28; the other two are untested there.
 - **App:**
   - Connections live in a local SQLite store, optionally in nested folders; passwords are in the
     OS secure store. The dialog shows the port, filled with the platform default.

@@ -15,7 +15,8 @@ Distil the session; never paste raw transcripts, connection details or real data
   The `cf` CLI (1.4) cannot hand its login to another program; Wrangler can.
 - **Tests:** canned API replies, plus D1's local engine through `wrangler dev`.
 - **Merged** as PR 1 and tagged `v0.4.0`, both at the owner's request.
-- **Next:** owner tries each sign-in against a real D1 database, accepts decision 0022, answers Q-45.
+- **Owner confirmed** the API token against a real D1 database with `v0.4.0`, and accepted decision 0022.
+- **Next:** owner answers Q-45; Wrangler login and connection string are untested against Cloudflare.
 
 ## 2026-12-23: Table indexes, keys and constraints; Alt+F1
 
