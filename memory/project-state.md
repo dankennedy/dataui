@@ -18,7 +18,7 @@ dates.
 ## Where things are
 
 - **Platforms:** SQL Server / Azure SQL, PostgreSQL and MySQL, each with Entra interactive, Azure
-  CLI credential or username/password; SQLite. Cloudflare D1 on `feat/cloudflare-d1` (decision 0022):
+  CLI credential or username/password; SQLite. Cloudflare D1 (decision 0022, still proposed):
   Wrangler login, API token or connection string; not yet tried against Cloudflare itself.
 - **App:**
   - Connections live in a local SQLite store, optionally in nested folders; passwords are in the
@@ -112,7 +112,7 @@ dates.
 
 ## Branches
 
-- `feat/cloudflare-d1` (2026-12-28, unmerged): Cloudflare D1 platform.
+- `feat/cloudflare-d1` (2026-12-28, merged as PR 1, tagged `v0.4.0`): Cloudflare D1 platform.
 - `fix/show-empty-table-folders` (2026-12-23, merged, tagged `v0.3.1`): tables show empty Indexes,
   Keys and Constraints folders and tabs with a 0.
 - `feat/object-details` (2026-12-23, tagged `v0.3.0` from the branch, then merged to `main`
