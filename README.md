@@ -1,12 +1,13 @@
 # DataUi
 
-A fast, cross-platform desktop SQL client for SQL Server / Azure SQL, PostgreSQL, MySQL and
-SQLite, built with C#, .NET 11 and Avalonia. Windows and Linux builds are released; macOS builds
+A fast, cross-platform desktop SQL client for SQL Server / Azure SQL, PostgreSQL, MySQL,
+SQLite and Cloudflare D1, built with C#, .NET 11 and Avalonia. Windows and Linux builds are released; macOS builds
 from source.
 
 ## Features
 
-- Connections in folders, with password, Microsoft Entra ID and Azure CLI sign-in; passwords in
+- Connections in folders, with password, Microsoft Entra ID, Azure CLI and Cloudflare (Wrangler
+  login, API token or connection string) sign-in; see [docs/cloudflare-d1.md](./docs/cloudflare-d1.md). Secrets in
   the operating system's secure store. Export and import connections between machines.
 - A database explorer with schemas and folders for tables, views, procedures, functions and
   table functions, and each table's indexes, keys and constraints, cached locally, with a filter

@@ -44,6 +44,10 @@ failure seeding a running container fails them.
 dotnet test --project tests/DataUi.Platforms.Tests
 ```
 
+The Cloudflare D1 tests need Node.js instead of Docker: they start `wrangler dev` through `npx`, whose
+Local Explorer serves Cloudflare's D1 REST API over the real engine. It returns only the last result
+of a multi-statement run, so that case is covered by canned replies in `tests/DataUi.Tests`.
+
 Entra sign-in (interactive and Azure CLI) cannot run unattended; check it by hand against a real
 Azure SQL database on each OS.
 

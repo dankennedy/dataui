@@ -275,7 +275,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private bool CanRestore() => Explorer.SelectedNode?.Profile is { Platform: not Core.Connections.DatabasePlatformKind.Sqlite };
+    private bool CanRestore() => Explorer.SelectedNode?.Profile is { } profile && !Core.Connections.DatabasePlatformKinds.IsSqliteDialect(profile.Platform);
 
     private bool HasSelectedDatabase() => Explorer.SelectedNode is { Profile: not null, Database: not null };
 

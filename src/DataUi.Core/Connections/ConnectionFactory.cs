@@ -5,7 +5,7 @@ using DataUi.Core.Storage;
 
 namespace DataUi.Core.Connections;
 
-/// <summary>Asks the user for a password when none is saved. Returns null if they cancel.</summary>
+/// <summary>Asks the user for a password (or API token, or connection string) when none is saved. Returns null if they cancel.</summary>
 public interface IPasswordPrompt
 {
     Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken);
@@ -42,7 +42,7 @@ public sealed class ConnectionFactory(PlatformRegistry platforms, ISecretStore s
     {
         ArgumentNullException.ThrowIfNull(profile);
         var platform = platforms.Get(profile.Platform);
-        var password = profile.Authentication == AuthenticationKind.Password
+        var password = profile.Authentication.UsesSecret()
             ? await ResolvePasswordAsync(profile, cancellationToken).ConfigureAwait(false)
             : null;
 
@@ -83,19 +83,25 @@ public sealed class ConnectionFactory(PlatformRegistry platforms, ISecretStore s
         }
     }
 
-    /// <summary>Removes every secret held for the connection.</summary>
-    public async Task ForgetAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    /// <summary>Removes the password, API token or connection string held for the connection.</summary>
+    public async Task ForgetPasswordAsync(Guid connectionId, CancellationToken cancellationToken = default)
     {
         sessionPasswords.TryRemove(connectionId, out _);
         await secrets.DeleteAsync(SecretKeys.Password(connectionId), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Removes every secret held for the connection.</summary>
+    public async Task ForgetAsync(Guid connectionId, CancellationToken cancellationToken = default)
+    {
+        await ForgetPasswordAsync(connectionId, cancellationToken).ConfigureAwait(false);
         await secrets.DeleteAsync(SecretKeys.EntraAuthenticationRecord(connectionId), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The profile's password for tools that sign in themselves; null when it signs in another way.</summary>
+    /// <summary>The profile's secret for tools that sign in themselves; null when it signs in another way.</summary>
     public async Task<string?> GetPasswordAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        return profile.Authentication == AuthenticationKind.Password
+        return profile.Authentication.UsesSecret()
             ? await ResolvePasswordAsync(profile, cancellationToken).ConfigureAwait(false)
             : null;
     }
@@ -121,7 +127,7 @@ public sealed class ConnectionFactory(PlatformRegistry platforms, ISecretStore s
                 ? await secrets.GetAsync(SecretKeys.Password(profile.Id), cancellationToken).ConfigureAwait(false)
                 : null;
             password ??= await prompt.PromptAsync(profile, cancellationToken).ConfigureAwait(false)
-                ?? throw new OperationCanceledException("Password entry was cancelled.");
+                ?? throw new OperationCanceledException($"Entry of the {profile.Authentication.SecretName()} was cancelled.");
 
             await SetPasswordAsync(profile, password, cancellationToken).ConfigureAwait(false);
             return password;

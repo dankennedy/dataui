@@ -45,6 +45,7 @@ date, and any resulting decision goes in `decisions/`.
 
 | # | Question | Blocks | Recommended default |
 |---|---|---|---|
+| Q-45 | Register a Cloudflare OAuth client so DataUi can sign in to D1 by itself, without Wrangler? A private client only serves members of the account that owns it; a public one needs a verified domain. | none | Not until Wrangler is a nuisance |
 | Q-40 | Restore open consoles and their text after a restart, and save consoles as `.sql` files on disk? | phase 4 | Restore automatically; explicit Save As for files |
 | Q-41 | Keyboard map: mirror DataGrip's defaults where possible? | phase 2 | Yes |
 | Q-42 | Explorer depth: down to columns, keys, indexes, triggers, routines? | phase 2 | Tables, views, routines, columns, keys, indexes |

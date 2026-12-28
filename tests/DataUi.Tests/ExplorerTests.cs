@@ -62,6 +62,7 @@ public sealed class ExplorerTests
 
         Folders(SchemaObjectKind.Table, DatabasePlatformKind.SqlServer).Should().Equal(("Indexes", 1), ("Keys", 0), ("Constraints", 0));
         Folders(SchemaObjectKind.Table, DatabasePlatformKind.Sqlite).Should().Equal(("Indexes", 1), ("Keys", 0));
+        Folders(SchemaObjectKind.Table, DatabasePlatformKind.CloudflareD1).Should().Equal(("Indexes", 1), ("Keys", 0));
         Folders(SchemaObjectKind.View, DatabasePlatformKind.SqlServer).Should().Equal(("Indexes", 1));
     }
 }

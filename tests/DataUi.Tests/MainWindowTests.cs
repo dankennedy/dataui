@@ -208,16 +208,18 @@ public sealed class MainWindowTests
             Server("Azure", DatabasePlatformKind.SqlServer, "tcp:example.database.windows.net"),
             Server("On premises", DatabasePlatformKind.SqlServer, "sql01"),
             Server("Postgres", DatabasePlatformKind.PostgreSql, "pg01"),
-            Server("MySQL", DatabasePlatformKind.MySql, "my01"));
+            Server("MySQL", DatabasePlatformKind.MySql, "my01"),
+            new ConnectionProfile { Name = "D1", Platform = DatabasePlatformKind.CloudflareD1, Authentication = AuthenticationKind.CloudflareLogin });
 
         var connections = viewModel.Explorer.Nodes.OfType<ConnectionNodeViewModel>().ToDictionary(node => node.Name);
         connections["Azure"].IconKey.Should().Be("IconPlatformAzureSql");
         connections["On premises"].IconKey.Should().Be("IconPlatformSqlServer");
         connections["Postgres"].IconKey.Should().Be("IconPlatformPostgreSql");
         connections["MySQL"].IconKey.Should().Be("IconPlatformMySql");
+        connections["D1"].IconKey.Should().Be("IconPlatformCloudflare");
         var sqlite = viewModel.Explorer.Nodes.OfType<FolderNodeViewModel>().Single().Children.Single().Children.Single();
         sqlite.IconKey.Should().Be("IconPlatformSqlite");
-        foreach (var key in new[] { "IconPlatformAzureSql", "IconPlatformSqlServer", "IconPlatformPostgreSql", "IconPlatformMySql", "IconPlatformSqlite" })
+        foreach (var key in new[] { "IconPlatformAzureSql", "IconPlatformSqlServer", "IconPlatformPostgreSql", "IconPlatformMySql", "IconPlatformSqlite", "IconPlatformCloudflare" })
         {
             window.FindResource(key).Should().BeAssignableTo<Avalonia.Media.Geometry>().Which.Bounds.Width.Should().BeGreaterThan(5, key);
         }

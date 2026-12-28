@@ -6,6 +6,16 @@ Distil the session; never paste raw transcripts, connection details or real data
 
 > New machine: clone, then follow `memory/project-state.md` → "▶ Start here".
 
+## 2026-12-28: Cloudflare D1
+
+- **Owner asked** for access to Cloudflare D1, with the sign-in methods Cloudflare has.
+- **Built** on `feat/cloudflare-d1`: `DataUi.Platforms.CloudflareD1`, an ADO.NET driver over D1's REST
+  API, and `SqliteDialectPlatformBase` in Core, which it shares with SQLite. Decision 0022 (proposed).
+- **Found:** D1 refuses `pragma_database_list` and `sqlite_version()`, and has no named parameters.
+  The `cf` CLI (1.4) cannot hand its login to another program; Wrangler can.
+- **Tests:** canned API replies, plus D1's local engine through `wrangler dev`.
+- **Next:** owner tries each sign-in against a real D1 database, accepts decision 0022, answers Q-45.
+
 ## 2026-12-23: Table indexes, keys and constraints; Alt+F1
 
 - **Owner asked** for index, key and constraint folders under a table, and SSMS-style Alt+F1.

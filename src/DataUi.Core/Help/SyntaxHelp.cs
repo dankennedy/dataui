@@ -219,7 +219,7 @@ public sealed partial class SyntaxHelp
         {
             DatabasePlatformKind.SqlServer => new Uri($"https://learn.microsoft.com/search/?terms={query}%20transact-sql"),
             DatabasePlatformKind.PostgreSql => new Uri($"https://www.postgresql.org/search/?u=%2Fdocs%2F{ManualVersion(context.ServerVersion)}%2F&q={query}"),
-            DatabasePlatformKind.Sqlite => new Uri($"https://www.sqlite.org/search?s=d&q={query}"),
+            DatabasePlatformKind.Sqlite or DatabasePlatformKind.CloudflareD1 => new Uri($"https://www.sqlite.org/search?s=d&q={query}"),
             _ => null,
         };
     }
@@ -270,7 +270,7 @@ public sealed partial class SyntaxHelp
             DatabasePlatformKind.SqlServer => "sqlserver",
             DatabasePlatformKind.PostgreSql => "postgresql",
             DatabasePlatformKind.MySql => "mysql",
-            DatabasePlatformKind.Sqlite => "sqlite",
+            DatabasePlatformKind.Sqlite or DatabasePlatformKind.CloudflareD1 => "sqlite",
             _ => throw new ArgumentOutOfRangeException(nameof(platform), platform, "Unknown platform."),
         };
         using var stream = typeof(SyntaxHelp).Assembly.GetManifestResourceStream($"DataUi.Core.Help.{name}.json")

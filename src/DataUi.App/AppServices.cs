@@ -3,6 +3,7 @@ using DataUi.Core.Connections;
 using DataUi.Core.Schema;
 using DataUi.Core.Storage;
 using DataUi.Identity;
+using DataUi.Platforms.CloudflareD1;
 using DataUi.Platforms.MySql;
 using DataUi.Platforms.PostgreSql;
 using DataUi.Platforms.SqlServer;
@@ -25,6 +26,7 @@ public sealed class AppServices
             new PostgreSqlPlatform(tokens),
             new MySqlPlatform(tokens),
             new SqlitePlatform(),
+            new CloudflareD1Platform(),
         ]);
         Connections = new ConnectionFactory(Platforms, secrets, passwordPrompt);
         Schema = new SchemaService(Connections, store, TimeProvider.System);

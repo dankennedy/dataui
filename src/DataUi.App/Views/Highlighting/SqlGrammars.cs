@@ -47,7 +47,7 @@ public static class SqlGrammars
         DatabasePlatformKind.SqlServer => "source.sql.tsql",
         DatabasePlatformKind.PostgreSql => "source.sql.postgresql",
         DatabasePlatformKind.MySql => "source.sql.mysql",
-        DatabasePlatformKind.Sqlite => "source.sql.sqlite",
+        DatabasePlatformKind.Sqlite or DatabasePlatformKind.CloudflareD1 => "source.sql.sqlite",
         _ => throw new ArgumentOutOfRangeException(nameof(platform), platform, "Unknown platform."),
     };
 

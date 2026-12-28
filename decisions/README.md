@@ -28,3 +28,4 @@ Format: Status, Date, Context, Decision, Consequences. Keep each short.
 | 0019 | [Distribution: GitHub Releases with self-contained packages](./0019-distribution.md) | Accepted |
 | 0020 | [Execution plans, plan checks and an AI brief](./0020-execution-plans-and-ai-brief.md) | Accepted |
 | 0021 | [Comparing a plan with a baseline](./0021-plan-comparison.md) | Accepted |
+| 0022 | [Cloudflare D1 over its REST API](./0022-cloudflare-d1.md) | Proposed |

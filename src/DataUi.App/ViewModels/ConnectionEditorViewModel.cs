@@ -14,6 +14,9 @@ public sealed record AuthenticationOption(AuthenticationKind Kind, string Displa
         AuthenticationKind.EntraInteractive => "Microsoft Entra interactive (browser)",
         AuthenticationKind.AzureCli => "Azure CLI credential",
         AuthenticationKind.Password => "Username and password",
+        AuthenticationKind.CloudflareLogin => "Cloudflare login (Wrangler)",
+        AuthenticationKind.ApiToken => "API token",
+        AuthenticationKind.ConnectionString => "Connection string",
         _ => "None",
     };
 }
@@ -24,12 +27,14 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     private readonly AppServices services;
     private readonly Guid id;
     private readonly bool hasSavedPassword;
+    private readonly AuthenticationKind? originalAuthentication;
 
     public ConnectionEditorViewModel(AppServices services, IEnumerable<string> existingFolders, ConnectionProfile? existing = null, bool hasSavedPassword = false)
     {
         ArgumentNullException.ThrowIfNull(services);
         this.services = services;
         this.hasSavedPassword = hasSavedPassword;
+        originalAuthentication = existing?.Authentication;
         ExistingFolders = [.. existingFolders];
         Platforms = services.Platforms.All;
         IsNew = existing is null;
@@ -49,6 +54,8 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         Encrypt = profile.Encrypt;
         TrustServerCertificate = profile.TrustServerCertificate;
         FilePath = profile.FilePath;
+        AccountId = profile.AccountId;
+        LoginProfile = profile.LoginProfile;
     }
 
     public bool IsNew { get; }
@@ -60,14 +67,14 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public IReadOnlyList<string> ExistingFolders { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AuthenticationOptions), nameof(IsServerBased), nameof(IsFileBased), nameof(IsSqlServer), nameof(PortWatermark), nameof(ShowAuthentication), nameof(UsernameLabel), nameof(ShowUsername))]
+    [NotifyPropertyChangedFor(nameof(AuthenticationOptions), nameof(IsServerBased), nameof(IsFileBased), nameof(IsSqlServer), nameof(IsCloudflare), nameof(ShowDatabase), nameof(ShowAccountId), nameof(UsesCloudflareLogin), nameof(DatabaseWatermark), nameof(PortWatermark), nameof(ShowAuthentication), nameof(UsernameLabel), nameof(ShowUsername))]
     public partial IDatabasePlatform SelectedPlatform { get; set; }
 
     public IReadOnlyList<AuthenticationOption> AuthenticationOptions =>
         [.. SelectedPlatform.AuthenticationKinds.Select(kind => new AuthenticationOption(kind, AuthenticationOption.NameOf(kind)))];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UsesPassword), nameof(UsesEntra), nameof(UsernameLabel), nameof(ShowUsername))]
+    [NotifyPropertyChangedFor(nameof(UsesSecret), nameof(SecretLabel), nameof(SaveSecretLabel), nameof(PasswordWatermark), nameof(ShowDatabase), nameof(ShowAccountId), nameof(UsesCloudflareLogin), nameof(UsesEntra), nameof(UsernameLabel), nameof(ShowUsername))]
     public partial AuthenticationOption? SelectedAuthentication { get; set; }
 
     [ObservableProperty]
@@ -107,6 +114,12 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     public partial string? FilePath { get; set; }
 
     [ObservableProperty]
+    public partial string? AccountId { get; set; }
+
+    [ObservableProperty]
+    public partial string? LoginProfile { get; set; }
+
+    [ObservableProperty]
     public partial string? StatusText { get; private set; }
 
     [ObservableProperty]
@@ -116,15 +129,34 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(TestCommand), nameof(SaveCommand))]
     public partial bool IsBusy { get; private set; }
 
-    public bool IsServerBased => !SelectedPlatform.IsFileBased;
+    /// <summary>Reached at a host and port, unlike a file or a cloud API.</summary>
+    public bool IsServerBased => !IsFileBased && !IsCloudflare;
 
     public bool IsFileBased => SelectedPlatform.IsFileBased;
 
     public bool IsSqlServer => SelectedPlatform.Kind == DatabasePlatformKind.SqlServer;
 
+    public bool IsCloudflare => SelectedPlatform.Kind == DatabasePlatformKind.CloudflareD1;
+
+    /// <summary>A connection string names the account and database itself.</summary>
+    public bool ShowAccountId => IsCloudflare && SelectedAuthentication?.Kind != AuthenticationKind.ConnectionString;
+
+    public bool ShowDatabase => IsServerBased || ShowAccountId;
+
+    public string DatabaseWatermark => IsCloudflare ? "Optional; e.g. stock" : "Optional; server default if blank";
+
+    public bool UsesCloudflareLogin => SelectedAuthentication?.Kind == AuthenticationKind.CloudflareLogin;
+
     public bool ShowAuthentication => SelectedPlatform.AuthenticationKinds.Count > 1;
 
-    public bool UsesPassword => SelectedAuthentication?.Kind == AuthenticationKind.Password;
+    private bool UsesPassword => SelectedAuthentication?.Kind == AuthenticationKind.Password;
+
+    /// <summary>Signs in with something the user types: a password, an API token or a connection string.</summary>
+    public bool UsesSecret => SelectedAuthentication?.Kind.UsesSecret() == true;
+
+    public string SecretLabel => SelectedAuthentication?.Kind.SecretName() is { } name ? char.ToUpperInvariant(name[0]) + name[1..] : string.Empty;
+
+    public string SaveSecretLabel => $"Save {SelectedAuthentication?.Kind.SecretName()} in the OS secure store";
 
     public bool UsesEntra => SelectedAuthentication?.Kind is AuthenticationKind.EntraInteractive or AuthenticationKind.AzureCli;
 
@@ -147,7 +179,15 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
 
     public string PortWatermark => SelectedPlatform.DefaultPort is { } port ? $"Default {PortTextFor(port)}" : string.Empty;
 
-    public string PasswordWatermark => hasSavedPassword ? "Saved; leave blank to keep" : string.Empty;
+    public string PasswordWatermark =>
+        HasUsableSavedSecret ? "Saved; leave blank to keep"
+        : SelectedAuthentication?.Kind == AuthenticationKind.ConnectionString ? "AccountId=…;Database=…;ApiToken=…"
+        : string.Empty;
+
+    // A saved password is not a token: a secret only serves the kind of sign-in it was saved for.
+    private bool AuthenticationChanged => originalAuthentication != SelectedAuthentication?.Kind;
+
+    private bool HasUsableSavedSecret => hasSavedPassword && !AuthenticationChanged;
 
     /// <summary>Set by the view: closes the dialog with the save result.</summary>
     public Action<bool>? CloseRequested { get; set; }
@@ -164,7 +204,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         SetStatus("Connecting…", isError: false);
         try
         {
-            var password = UsesPassword ? await ResolveTestPasswordAsync(profile) : null;
+            var password = UsesSecret ? await ResolveTestPasswordAsync(profile) : null;
             var platform = services.Platforms.Get(profile.Platform);
             await using var connection = await Task.Run(() => platform.OpenAsync(profile, null, password, CancellationToken.None));
             SetStatus($"Connected. Server version {connection.ServerVersion}.", isError: false);
@@ -191,11 +231,16 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         try
         {
             await services.Store.SaveConnectionAsync(profile);
-            if (UsesPassword && !string.IsNullOrEmpty(Password))
+            if (AuthenticationChanged)
+            {
+                await services.Connections.ForgetPasswordAsync(profile.Id);
+            }
+
+            if (UsesSecret && !string.IsNullOrEmpty(Password))
             {
                 await services.Connections.SetPasswordAsync(profile, Password);
             }
-            else if (!UsesPassword || !profile.SavePassword)
+            else if (!UsesSecret || !profile.SavePassword)
             {
                 await services.Secrets.DeleteAsync(SecretKeys.Password(profile.Id));
             }
@@ -240,6 +285,7 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
     private async Task<string?> ResolveTestPasswordAsync(ConnectionProfile profile) =>
         !string.IsNullOrEmpty(Password)
             ? Password
+            : !HasUsableSavedSecret ? null
             : await services.Secrets.GetAsync(SecretKeys.Password(profile.Id));
 
     private bool TryBuildProfile(out ConnectionProfile profile)
@@ -261,13 +307,15 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
             Authentication = SelectedAuthentication?.Kind ?? AuthenticationKind.None,
             Host = IsServerBased ? Trimmed(Host) : null,
             Port = IsServerBased ? port : null,
-            Database = IsServerBased ? Trimmed(Database) : null,
+            Database = ShowDatabase ? Trimmed(Database) : null,
             Username = ShowUsername ? Trimmed(Username) : null,
             SavePassword = SavePassword,
             TenantId = UsesEntra ? Trimmed(TenantId) : null,
             Encrypt = Encrypt,
             TrustServerCertificate = IsSqlServer && TrustServerCertificate,
             FilePath = IsFileBased ? Trimmed(FilePath) : null,
+            AccountId = ShowAccountId ? Trimmed(AccountId) : null,
+            LoginProfile = UsesCloudflareLogin ? Trimmed(LoginProfile) : null,
         };
         return true;
     }
@@ -283,6 +331,12 @@ public sealed partial class ConnectionEditorViewModel : ObservableObject
         if (IsFileBased)
         {
             return string.IsNullOrWhiteSpace(FilePath) ? "Choose the SQLite database file." : null;
+        }
+
+        if (IsCloudflare)
+        {
+            // The explorer lists databases by name, so an id here would show up as a second one.
+            return ShowDatabase && Guid.TryParse(Database, out _) ? "Enter the database's name, not its ID." : null;
         }
 
         if (string.IsNullOrWhiteSpace(Host))
