@@ -6,6 +6,14 @@ public enum DatabasePlatformKind
     MySql = 2,
     Sqlite = 3,
     PostgreSql = 4,
+    CloudflareD1 = 5,
+}
+
+public static class DatabasePlatformKinds
+{
+    /// <summary>True for engines that speak SQLite's SQL: SQLite itself and Cloudflare D1, which runs it.</summary>
+    public static bool IsSqliteDialect(this DatabasePlatformKind kind) =>
+        kind is DatabasePlatformKind.Sqlite or DatabasePlatformKind.CloudflareD1;
 }
 
 public enum AuthenticationKind
@@ -14,6 +22,29 @@ public enum AuthenticationKind
     Password = 1,
     EntraInteractive = 2,
     AzureCli = 3,
+
+    /// <summary>The Cloudflare account signed in to Wrangler (<c>wrangler login</c>).</summary>
+    CloudflareLogin = 4,
+
+    ApiToken = 5,
+
+    /// <summary>A connection string that carries its own credential, so all of it is kept as the secret.</summary>
+    ConnectionString = 6,
+}
+
+public static class AuthenticationKinds
+{
+    /// <summary>What the user calls the secret this kind signs in with; null when it needs none.</summary>
+    public static string? SecretName(this AuthenticationKind kind) => kind switch
+    {
+        AuthenticationKind.Password => "password",
+        AuthenticationKind.ApiToken => "API token",
+        AuthenticationKind.ConnectionString => "connection string",
+        _ => null,
+    };
+
+    /// <summary>Whether the user supplies a secret, kept in the <see cref="Storage.ISecretStore"/>.</summary>
+    public static bool UsesSecret(this AuthenticationKind kind) => kind.SecretName() is not null;
 }
 
 /// <summary>
@@ -44,7 +75,13 @@ public sealed record ConnectionProfile
     /// <summary>SQL/MySQL login, or the Entra login hint for interactive sign-in.</summary>
     public string? Username { get; init; }
 
-    /// <summary>Whether the password is kept in the secure store between sessions.</summary>
+    /// <summary>Cloudflare account; null uses the only account the credential can see.</summary>
+    public string? AccountId { get; init; }
+
+    /// <summary>Wrangler authentication profile for <see cref="AuthenticationKind.CloudflareLogin"/>; null uses Wrangler's default.</summary>
+    public string? LoginProfile { get; init; }
+
+    /// <summary>Whether the password (or API token, or connection string) is kept in the secure store between sessions.</summary>
     public bool SavePassword { get; init; } = true;
 
     /// <summary>Entra tenant; null lets the credential choose the account's home tenant.</summary>

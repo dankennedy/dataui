@@ -629,7 +629,7 @@ public sealed class TableItemGroupNodeViewModel : ExplorerNodeViewModel
         var byKind = items.ToLookup(item => KindOf(item.Kind));
         return new[] { ExplorerNodeKind.Index, ExplorerNodeKind.Key, ExplorerNodeKind.Constraint }
             .Where(kind => byKind.Contains(kind)
-                || (objectKind == SchemaObjectKind.Table && !(kind == ExplorerNodeKind.Constraint && platform == DatabasePlatformKind.Sqlite)))
+                || (objectKind == SchemaObjectKind.Table && !(kind == ExplorerNodeKind.Constraint && platform?.IsSqliteDialect() == true)))
             .Select(kind => (kind, (IReadOnlyList<TableItem>)[.. byKind[kind]]));
     }
 

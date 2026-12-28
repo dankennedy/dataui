@@ -124,7 +124,7 @@ public static class SqlTokenizer
             case '`':
                 Quoted(sql, ref index, '`', escapes: false);
                 return SqlTokenKind.QuotedIdentifier;
-            case '[' when platform is DatabasePlatformKind.SqlServer or DatabasePlatformKind.Sqlite:
+            case '[' when platform == DatabasePlatformKind.SqlServer || platform.IsSqliteDialect():
                 var close = sql.IndexOf(']', index + 1);
                 while (close >= 0 && close + 1 < sql.Length && sql[close + 1] == ']')
                 {

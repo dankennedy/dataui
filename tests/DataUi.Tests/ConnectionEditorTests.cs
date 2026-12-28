@@ -66,6 +66,71 @@ public sealed class ConnectionEditorTests
         }
     }
 
+    [Theory]
+    [InlineData(AuthenticationKind.CloudflareLogin, true, true, false, "")]
+    [InlineData(AuthenticationKind.ApiToken, true, false, true, "API token")]
+    [InlineData(AuthenticationKind.ConnectionString, false, false, true, "Connection string")]
+    public async Task Cloudflare_D1_asks_only_for_what_each_sign_in_needs(
+        AuthenticationKind authentication, bool showsAccountAndDatabase, bool showsWranglerProfile, bool usesSecret, string secretLabel)
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await AppServices.CreateAsync(environment.Directory, environment.Secrets, new NoDialogs());
+        var editor = new ConnectionEditorViewModel(services, [])
+        {
+            Name = "Stock",
+            SelectedPlatform = services.Platforms.Get(DatabasePlatformKind.CloudflareD1),
+        };
+        editor.SelectedAuthentication!.Kind.Should().Be(AuthenticationKind.CloudflareLogin);
+        editor.SelectedAuthentication = editor.AuthenticationOptions.Single(option => option.Kind == authentication);
+
+        editor.IsServerBased.Should().BeFalse("there is no host, port or encryption choice");
+        editor.ShowUsername.Should().BeFalse();
+        (editor.ShowAccountId, editor.ShowDatabase).Should().Be((showsAccountAndDatabase, showsAccountAndDatabase));
+        editor.UsesCloudflareLogin.Should().Be(showsWranglerProfile);
+        editor.UsesSecret.Should().Be(usesSecret);
+        editor.SecretLabel.Should().Be(secretLabel);
+
+        editor.Password = "synthetic-secret";
+        editor.Database = "stock";
+        await editor.SaveCommand.ExecuteAsync(null);
+        editor.Saved!.Database.Should().Be(showsAccountAndDatabase ? "stock" : null);
+        (await services.Connections.GetPasswordAsync(editor.Saved, CancellationToken.None)).Should().Be(usesSecret ? "synthetic-secret" : null);
+    }
+
+    [Fact]
+    public async Task Changing_the_sign_in_kind_drops_the_secret_saved_for_the_old_one()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await AppServices.CreateAsync(environment.Directory, environment.Secrets, new NoDialogs());
+        var profile = new ConnectionProfile { Name = "Stock", Platform = DatabasePlatformKind.CloudflareD1, Authentication = AuthenticationKind.ApiToken };
+        await services.Connections.SetPasswordAsync(profile, "synthetic-token");
+
+        var editor = new ConnectionEditorViewModel(services, [], profile, hasSavedPassword: true);
+        editor.PasswordWatermark.Should().StartWith("Saved");
+        await editor.SaveCommand.ExecuteAsync(null);
+        (await services.Connections.GetPasswordAsync(editor.Saved!, CancellationToken.None)).Should().Be("synthetic-token");
+
+        editor.SelectedAuthentication = editor.AuthenticationOptions.Single(option => option.Kind == AuthenticationKind.ConnectionString);
+        editor.PasswordWatermark.Should().StartWith("AccountId=");
+        await editor.SaveCommand.ExecuteAsync(null);
+        var read = () => services.Connections.GetPasswordAsync(editor.Saved!, CancellationToken.None);
+        await read.Should().ThrowAsync<OperationCanceledException>("the user is asked for the new secret, and this dialog declines");
+    }
+
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task Cloudflare_D1_dialog_renders()
+    {
+        await using var environment = await TestEnvironment.CreateAsync(orderRows: 1);
+        var services = await AppServices.CreateAsync(environment.Directory, environment.Secrets, new NoDialogs());
+        var editor = new ConnectionEditorViewModel(services, []) { Name = "Stock", SelectedPlatform = services.Platforms.Get(DatabasePlatformKind.CloudflareD1) };
+        var window = new App.Views.ConnectionEditorWindow { DataContext = editor };
+        window.Show();
+
+        Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(window)!
+            .Save(Path.Combine(AppContext.BaseDirectory, "connection-editor-d1.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+        window.Close();
+    }
+
     private sealed class NoDialogs : IDialogService
     {
         public Task<bool> EditConnectionAsync(ConnectionEditorViewModel editor) => Task.FromResult(false);

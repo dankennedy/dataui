@@ -15,6 +15,7 @@
     <ProjectReference Include="..\..\src\DataUi.App\DataUi.App.csproj" />
     <ProjectReference Include="..\..\src\DataUi.Core\DataUi.Core.csproj" />
     <ProjectReference Include="..\..\src\DataUi.Storage\DataUi.Storage.csproj" />
+    <ProjectReference Include="..\..\src\DataUi.Platforms.CloudflareD1\DataUi.Platforms.CloudflareD1.csproj" />
     <ProjectReference Include="..\..\src\DataUi.Platforms.Sqlite\DataUi.Platforms.Sqlite.csproj" />
   </ItemGroup>
 

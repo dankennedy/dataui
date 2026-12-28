@@ -21,6 +21,7 @@ public sealed record PlatformIcon(string IconKey, IBrush Brush)
     private static readonly PlatformIcon PostgreSql = new("IconPlatformPostgreSql", new ImmutableSolidColorBrush(Color.FromRgb(0x5A, 0x7F, 0xD8)));
     private static readonly PlatformIcon MySql = new("IconPlatformMySql", new ImmutableSolidColorBrush(Color.FromRgb(0xE4, 0x8E, 0x00)));
     private static readonly PlatformIcon Sqlite = new("IconPlatformSqlite", new ImmutableSolidColorBrush(Color.FromRgb(0x2E, 0x8B, 0xB8)));
+    private static readonly PlatformIcon CloudflareD1 = new("IconPlatformCloudflare", new ImmutableSolidColorBrush(Color.FromRgb(0xF3, 0x80, 0x20)));
 
     public static PlatformIcon For(ConnectionProfile profile)
     {
@@ -31,6 +32,7 @@ public sealed record PlatformIcon(string IconKey, IBrush Brush)
             DatabasePlatformKind.PostgreSql => PostgreSql,
             DatabasePlatformKind.MySql => MySql,
             DatabasePlatformKind.Sqlite => Sqlite,
+            DatabasePlatformKind.CloudflareD1 => CloudflareD1,
             _ => throw new ArgumentOutOfRangeException(nameof(profile), profile.Platform, "Unknown platform."),
         };
     }

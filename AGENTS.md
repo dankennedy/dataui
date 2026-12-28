@@ -7,7 +7,7 @@
 
 A fast, cross-platform (Windows, macOS, Linux) desktop SQL client, written in C# on .NET 11 with
 Avalonia. It replaces the subset of JetBrains DataGrip the owner actually uses: connect to SQL
-Server / Azure SQL, PostgreSQL, MySQL and SQLite (including Microsoft Entra ID auth), browse
+Server / Azure SQL, PostgreSQL, MySQL, SQLite and Cloudflare D1 (including Microsoft Entra ID auth), browse
 schemas in a tree, edit SQL with schema-aware completion, run the selected or current statement,
 and inspect messages and results.
 
@@ -38,10 +38,10 @@ Run `/catch-up` (Claude Code; defined in `.claude/commands/catch-up.md`), or rea
 | `src/DataUi.Core` | UI-free core: connection profiles, platform abstractions (`IDatabasePlatform`, `DatabasePlatformBase`), console sessions and execution, schema service. |
 | `src/DataUi.Storage` | Local SQLite store (profiles, introspection cache, query history) and the OS secret store. |
 | `src/DataUi.Identity` | Microsoft Entra token provider (Azure.Identity) behind `IAccessTokenSource`, shared by all server platforms. |
-| `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), PostgreSql, MySql, Sqlite. |
+| `src/DataUi.Platforms.*` | One project per database platform: SqlServer (with Entra tokens), PostgreSql, MySql, Sqlite, CloudflareD1 (its own ADO.NET driver over HTTP). |
 | `tests/DataUi.Tests` | Unit, SQLite end-to-end and Avalonia headless UI tests. |
 | `benchmarks/DataUi.Benchmarks` | BenchmarkDotNet ingestion benchmarks plus `memory` and `grid` measurement modes; see docs/development.md. |
-| `tests/DataUi.Platforms.Tests` | SQL Server, PostgreSQL and MySQL integration tests in Docker containers; skipped when Docker is unreachable. |
+| `tests/DataUi.Platforms.Tests` | SQL Server, PostgreSQL and MySQL integration tests in Docker containers, and Cloudflare D1 on its local engine (Node.js); skipped when Docker or Node.js is missing. |
 | `plans/` | Proposed designs and sequencing, one numbered file per topic. |
 | `designs/` | UI and interaction designs: layouts, behaviours, mockups. |
 | `decisions/` | Architecture decision records, one numbered file per decision. Accepted ones are binding. |
@@ -71,6 +71,7 @@ More in [docs/development.md](./docs/development.md).
   only in `Directory.Packages.props` (central package management). A package held below latest
   carries a comment saying why ([decision 0002](./decisions/0002-dotnet-11-and-latest-packages.md)).
 - **Adding a platform:** a new `src/DataUi.Platforms.<Name>` project deriving from `DatabasePlatformBase`
+  (`SqliteDialectPlatformBase` for an engine that runs SQLite)
   (driver, auth, introspection SQL in the documented column shape), registered in `AppServices`,
   with container integration tests in `tests/DataUi.Platforms.Tests`.
 - **Database platforms are built in, not plugins** ([decision 0003](./decisions/0003-built-in-platforms-behind-abstractions.md)).

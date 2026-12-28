@@ -56,19 +56,19 @@
         <TextBox Grid.Column="2" Text="{Binding PortText}" PlaceholderText="{Binding PortWatermark}" ToolTip.Tip="Port" />
       </Grid>
 
-      <TextBlock Grid.Row="5" Classes="formLabel" Text="Database" IsVisible="{Binding IsServerBased}" />
-      <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Database}" PlaceholderText="Optional; server default if blank"
-               IsVisible="{Binding IsServerBased}" />
+      <TextBlock Grid.Row="5" Classes="formLabel" Text="Database" IsVisible="{Binding ShowDatabase}" />
+      <TextBox Grid.Row="5" Grid.Column="1" Text="{Binding Database}" PlaceholderText="{Binding DatabaseWatermark}"
+               IsVisible="{Binding ShowDatabase}" />
 
       <TextBlock Grid.Row="6" Classes="formLabel" Text="{Binding UsernameLabel}" IsVisible="{Binding ShowUsername}" />
       <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding Username}" IsVisible="{Binding ShowUsername}" />
 
-      <TextBlock Grid.Row="7" Classes="formLabel" Text="Password" IsVisible="{Binding UsesPassword}" />
+      <TextBlock Grid.Row="7" Classes="formLabel" Text="{Binding SecretLabel}" IsVisible="{Binding UsesSecret}" />
       <TextBox Grid.Row="7" Grid.Column="1" Text="{Binding Password}" PasswordChar="•" RevealPassword="False"
-               PlaceholderText="{Binding PasswordWatermark}" IsVisible="{Binding UsesPassword}" />
+               PlaceholderText="{Binding PasswordWatermark}" IsVisible="{Binding UsesSecret}" />
 
-      <CheckBox Grid.Row="8" Grid.Column="1" Content="Save password in the OS secure store"
-                IsChecked="{Binding SavePassword}" IsVisible="{Binding UsesPassword}" />
+      <CheckBox Grid.Row="8" Grid.Column="1" Content="{Binding SaveSecretLabel}"
+                IsChecked="{Binding SavePassword}" IsVisible="{Binding UsesSecret}" />
 
       <TextBlock Grid.Row="9" Classes="formLabel" Text="Tenant ID" IsVisible="{Binding UsesEntra}" />
       <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding TenantId}" PlaceholderText="Optional; account's home tenant if blank"
@@ -84,6 +84,15 @@
         <TextBox Text="{Binding FilePath}" PlaceholderText="Path to an existing .db / .sqlite file" />
         <Button Grid.Column="2" x:Name="BrowseButton" Content="Browse…" />
       </Grid>
+
+      <!-- These share the rows of the server fields that Cloudflare hides. -->
+      <TextBlock Grid.Row="4" Classes="formLabel" Text="Account ID" IsVisible="{Binding ShowAccountId}" />
+      <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding AccountId}"
+               PlaceholderText="Optional if the sign-in can use only one account" IsVisible="{Binding ShowAccountId}" />
+
+      <TextBlock Grid.Row="9" Classes="formLabel" Text="Wrangler profile" IsVisible="{Binding UsesCloudflareLogin}" />
+      <TextBox Grid.Row="9" Grid.Column="1" Text="{Binding LoginProfile}"
+               PlaceholderText="Optional; default sign-in if blank" IsVisible="{Binding UsesCloudflareLogin}" />
     </Grid>
   </DockPanel>
 </Window>

@@ -89,8 +89,10 @@ public sealed class WindowDialogService(Func<Window?> owner) : IDialogService
     public Task<string?> PromptAsync(ConnectionProfile profile, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        var target = profile.Host is null ? profile.Name : $"{profile.Username}@{profile.Host}";
-        return OnUiThread(window => PromptWindow.Password("Password required", $"Password for {profile.Name} ({target})").ShowDialog<string?>(window));
+        var target = profile.Host is null ? string.Empty : $" ({profile.Username}@{profile.Host})";
+        var secret = profile.Authentication.SecretName() ?? "password";
+        var name = char.ToUpperInvariant(secret[0]) + secret[1..];
+        return OnUiThread(window => PromptWindow.Password($"{name} required", $"{name} for {profile.Name}{target}").ShowDialog<string?>(window));
     }
 
     private async Task<T> OnUiThread<T>(Func<Window, Task<T>> show)
